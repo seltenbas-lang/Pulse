@@ -46,15 +46,48 @@ fn apk_of(release: &Value) -> Option<(String, String, u64)> {
 type Release = (String, String, u64, bool);
 
 /// Every published release with an APK (drafts and the original app's untagged builds left out).
+/// An error with every cause under it ("error sending request" alone says nothing: the reason, such
+/// as no network yet, a name that doesn't resolve or a refused connection, is in its sources).
+pub(super) fn why(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    let mut cause = e.source();
+    while let Some(c) = cause {
+        let text = c.to_string();
+        if !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        cause = c.source();
+    }
+    // the address is long and always the same: keep the reason
+    if let Some(rest) = out.strip_prefix("error sending request for url (").and_then(|r| r.split_once("): ")) {
+        out = format!("no connection to GitHub ({})", rest.1);
+    }
+    out
+}
+
 async fn releases(net: &Net) -> Result<Vec<Release>, String> {
-    let r = net
-        .client
-        .get(ALL_RELEASES)
-        .header("User-Agent", "Pulse-Android")
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    // three tries a few seconds apart: right after the app opens (or the phone wakes) the network
+    // is often not ready yet
+    let mut tries = 0;
+    let r = loop {
+        tries += 1;
+        match net
+            .client
+            .get(ALL_RELEASES)
+            .header("User-Agent", "Pulse-Android")
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+        {
+            Ok(r) => break r,
+            Err(e) if tries < 3 => {
+                journal(&format!("update check, try {tries}: {}", why(&e)));
+                tokio::time::sleep(Duration::from_secs(3 * tries)).await;
+            }
+            Err(e) => return Err(why(&e)),
+        }
+    };
     match r.status().as_u16() {
         200 => {}
         404 => return Err("no releases can be seen (the repository may be private)".into()),
@@ -145,10 +178,14 @@ impl App {
                         }
                     }
                     Err(e) => {
-                        a.update.status = format!("Couldn't check: {e}");
                         journal(&format!("update check: {e}"));
                         if manual {
+                            a.update.status = format!("Couldn't check: {e}");
                             a.toast(&format!("Couldn't check for updates: {e}"));
+                        } else {
+                            // the quiet daily check: nothing on the row, and it tries again soon
+                            a.update.status.clear();
+                            a.store.remove("pulse_update_last");
                         }
                     }
                 }
@@ -214,14 +251,14 @@ impl App {
                     .header("User-Agent", "Pulse-Android")
                     .send()
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| why(&e))?;
                 if !resp.status().is_success() {
                     return Err(format!("download failed: {}", resp.status().as_u16()));
                 }
                 use std::io::Write;
                 let mut f = std::fs::File::create(&path).map_err(|e| e.to_string())?;
                 let (mut got, mut shown) = (0u64, 0u64);
-                while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                while let Some(chunk) = resp.chunk().await.map_err(|e| why(&e))? {
                     f.write_all(&chunk).map_err(|e| e.to_string())?;
                     got += chunk.len() as u64;
                     if size > 0 && got * 10 / size > shown {
