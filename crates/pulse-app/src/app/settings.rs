@@ -251,18 +251,7 @@ impl App {
             2 => self.theme_groups(),
             3 => self.tracks_groups(),
             4 => vec![
-                group("Show on Discord", "Your Discord status shows what you play here (\"Listening to Pulse\"). It needs Pulse Bridge running on your Windows computer, with Discord open, on the same Wi-Fi. Pulse Bridge is on the Pulse download page and the GitHub releases.", vec![
-                    {
-                        let mut r = Row::new("pulse_discord_presence", 1, "Show what I play on Discord", &self.discord_status());
-                        r.0.on = self.discord_on();
-                        r
-                    },
-                    {
-                        let mut r = Row::new("pulse_discord_code", 8, "Pairing code", "The 6 digits in Pulse Bridge's menu (its icon in the Windows tray)").options(&["123456"]);
-                        r.0.text = self.store.get("pulse_discord_code").unwrap_or("").into();
-                        r
-                    },
-                ]),
+                self.discord_group(),
                 group("Listening activity", "", vec![
                     Self::buttons("lastfm", "Last.fm scrobbling", "Send the songs you play to your Last.fm profile", &["Connect"])
                         .disabled(true)
@@ -632,6 +621,37 @@ impl App {
         self.show_settings_groups();
     }
 
+    /// Settings > Integrations > Show on Discord: on a computer, the switch and the code for the
+    /// phone; on the phone, the switch and the field for that code.
+    fn discord_group(&self) -> Group {
+        let mut switch = Row::new("pulse_discord_presence", 1, "Show what I play on Discord", &self.discord_status());
+        switch.0.on = self.discord_on();
+        #[cfg(not(target_os = "android"))]
+        return group(
+            "Show on Discord",
+            "Your Discord status shows what you play (\"Listening to Pulse\"), here or on your phone. Discord needs to be open on this computer.",
+            vec![
+                switch,
+                Self::buttons(
+                    "discord_new_code",
+                    &format!("Code for your phone: {}", self.discord_host_code()),
+                    "On your phone: Settings → Integrations → Show on Discord, switch it on and enter this code. Phone and computer on the same Wi-Fi.",
+                    &["New code"],
+                ),
+            ],
+        );
+        #[cfg(target_os = "android")]
+        {
+            let mut code = Row::new("pulse_discord_code", 8, "Code", "The 6 digits in Pulse on your computer: Settings → Integrations → Show on Discord").options(&["123456"]);
+            code.0.text = self.store.get("pulse_discord_code").unwrap_or("").into();
+            group(
+                "Show on Discord",
+                "Your Discord status shows what you play here (\"Listening to Pulse\"). Discord on a phone doesn't allow that, so Pulse on your computer does it: open it there, with Discord, on the same Wi-Fi.",
+                vec![switch, code],
+            )
+        }
+    }
+
     /// A text field changed (kept as typed; only the pairing code has one so far).
     pub(super) fn settings_text(&mut self, id: &str, text: &str) {
         if id == "pulse_discord_code" {
@@ -676,6 +696,11 @@ impl App {
                 self.store.remove("pulse_text_alpha");
                 self.persist();
                 self.apply_theme();
+            }
+            #[cfg(not(target_os = "android"))]
+            "discord_new_code" => {
+                self.new_discord_code();
+                self.toast("New code: enter it on your phone");
             }
             "updates" => {
                 if self.update.found.is_some() {

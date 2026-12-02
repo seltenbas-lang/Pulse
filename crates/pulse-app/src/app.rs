@@ -27,6 +27,8 @@ use crate::{
 };
 
 mod discord;
+#[cfg(not(target_os = "android"))]
+mod discord_ipc;
 mod lyrics_tools;
 mod updates;
 mod profiles;
@@ -110,12 +112,22 @@ pub struct Platform {
 
 impl Platform {
     pub fn desktop() -> Self {
+        // Windows has no $HOME: the user folder is %USERPROFILE% (C:\Users\<name>)
         let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
+        // settings, library and downloads: %APPDATA%\Pulse on Windows, ~/.local/share/pulse-rs elsewhere
+        let default_data = if cfg!(windows) {
+            std::env::var_os("APPDATA")
+                .map(|d| PathBuf::from(d).join("Pulse"))
+                .unwrap_or_else(|| home.join("AppData").join("Roaming").join("Pulse"))
+        } else {
+            home.join(".local/share/pulse-rs")
+        };
         let data_dir = std::env::var_os("PULSE_DATA")
             .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".local/share/pulse-rs"));
+            .unwrap_or(default_data);
         let import = data_dir.join("import");
         Self {
             music_dirs: vec![home.join("Music")],
@@ -149,7 +161,7 @@ impl Platform {
                 std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
                 Ok(p.display().to_string())
             }),
-            install_apk: Box::new(|p| format!("updates install on Android (downloaded to {})", p.display())),
+            install_apk: Box::new(|_| "updates install themselves only on Android; download the new pulse-pc version from GitHub".to_string()),
             media: Box::new(|_| {}),
             media_commands: debug_commands(),
             offload: debug_offload(),
@@ -323,8 +335,11 @@ struct App {
     update: updates::State,
     /// the question shown (`ask`), waiting for its answer
     asking: Option<updates::Ask>,
-    /// Show on Discord: the link to Pulse Bridge on the computer
+    /// Show on Discord: the link to Pulse on the computer
     link: discord::Link,
+    /// Show on Discord, the computer's side (not on Android)
+    #[cfg(not(target_os = "android"))]
+    host: Option<discord::HostRef>,
 }
 
 thread_local! {
@@ -593,6 +608,8 @@ pub fn run(platform: Platform) -> Result<(), String> {
         update: updates::State::default(),
         asking: None,
         link: discord::Link::default(),
+        #[cfg(not(target_os = "android"))]
+        host: None,
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
     ui.set_version(APP_VERSION.into());
@@ -601,6 +618,8 @@ pub fn run(platform: Platform) -> Result<(), String> {
         a.apply_prefs();
         a.apply_theme();
         a.load_background();
+        #[cfg(not(target_os = "android"))]
+        a.start_discord_host();
     });
     wire(&ui);
     // the scale factor is the phone's only once the window is shown

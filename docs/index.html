@@ -75,11 +75,6 @@
         <span id="beta-label">Try the beta</span>
       </a>
       <div class="meta" id="beta-meta" hidden></div>
-      <a class="btn secondary" id="bridge" href="https://github.com/seltenbas-lang/Pulse/releases/latest" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-        <span>Pulse Bridge for Windows</span>
-      </a>
-      <div class="meta" id="bridge-meta" hidden>Shows what you play as your Discord status</div>
     </div>
   </div>
 
@@ -95,9 +90,9 @@
   <section>
     <h2>Show on Discord</h2>
     <ol>
-      <li>On your Windows computer, with Discord open: run <b>Pulse Bridge</b> (button above). Its icon sits in the tray; its menu shows a 6-digit pairing code. If Windows asks, allow it on private networks.</li>
+      <li>On your computer, with Discord open: open <a href="https://github.com/seltenbas-lang/pulse-pc">Pulse for PC</a>, then <b>Settings → Integrations → Show on Discord</b>. Switch it on; it shows a 6-digit code for your phone. If Windows asks, allow Pulse on private networks.</li>
       <li>On your phone: <b>Settings → Integrations → Show on Discord</b>, switch it on and enter the code.</li>
-      <li>Phone and computer on the same Wi-Fi, and your Discord status shows <b>Listening to Pulse</b> with the song.</li>
+      <li>Keep Pulse open on the computer (minimized is fine), phone and computer on the same Wi-Fi, and your Discord status shows <b>Listening to Pulse</b> with the song.</li>
     </ol>
   </section>
 
@@ -156,9 +151,6 @@
     var apkOf = function (r) {
       return (r.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
     };
-    var exeOf = function (r) {
-      return (r.assets || []).filter(function (a) { return /^PulseBridge.*\.exe$/i.test(a.name); })[0];
-    };
     var mb = function (bytes) { return (bytes / 1048576).toFixed(0) + ' MB'; };
     var day = function (s) {
       try { return new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }); }
@@ -167,10 +159,8 @@
     fetch('https://api.github.com/repos/seltenbas-lang/Pulse/releases?per_page=20')
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (list) {
-        var stable = null, beta = null, bridge = null;
+        var stable = null, beta = null;
         list.forEach(function (r) {
-          var exe = exeOf(r), bv = ver(r.tag_name);
-          if (!r.draft && exe && bv && (!bridge || newer(bv, bridge.v))) bridge = { v: bv, exe: exe };
           var v = ver(r.tag_name), apk = apkOf(r);
           if (r.draft || !v || !apk) return;
           var item = { v: v, name: v.join('.'), apk: apk, date: r.published_at };
@@ -182,13 +172,6 @@
           document.getElementById('download-label').textContent = 'Download Pulse ' + stable.name;
           document.getElementById('download-meta').textContent =
             mb(stable.apk.size) + ' · ' + day(stable.date) + ' · Android 8.0 or newer';
-        }
-        if (bridge) {
-          var br = document.getElementById('bridge');
-          br.href = bridge.exe.browser_download_url;
-          br.hidden = false;
-          document.getElementById('bridge-meta').hidden = false;
-          document.getElementById('bridge-meta').textContent = 'Shows what you play as your Discord status · ' + mb(bridge.exe.size);
         }
         if (beta && (!stable || newer(beta.v, stable.v))) {
           var b = document.getElementById('beta');

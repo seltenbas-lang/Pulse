@@ -1,8 +1,8 @@
-//! "Show on Discord" between the phone and Pulse Bridge (the Windows helper that talks to Discord):
+//! "Show on Discord" between the phone and Pulse on a computer (which talks to Discord there):
 //! small UDP packets on the home network, encrypted and authenticated with a key made from the
-//! 6-digit pairing code the helper shows. Without the code a packet can't be read or forged.
+//! 6-digit pairing code the computer shows. Without the code a packet can't be read or forged.
 //!
-//! Packet: b"PLS1", kind (1 = what the phone plays, 2 = the helper's answer), 12-byte nonce,
+//! Packet: b"PLS1", kind (1 = what the phone plays, 2 = the computer's answer), 12-byte nonce,
 //! AES-256-GCM ciphertext of a JSON body.
 
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
@@ -10,7 +10,7 @@ use aes_gcm::{Aes256Gcm, Key, Nonce};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// The UDP port Pulse Bridge listens on.
+/// The UDP port Pulse on the computer listens on.
 pub const PORT: u16 = 47115;
 const MAGIC: &[u8; 4] = b"PLS1";
 pub const KIND_PLAYING: u8 = 1;
@@ -31,7 +31,7 @@ pub struct NowPlaying {
     pub sent_ms: u64,
 }
 
-/// The helper's answer: who it is, and whether Discord is connected.
+/// The computer's answer: who it is, and whether Discord is connected.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Ack {
     pub computer: String,
