@@ -68,6 +68,8 @@ pub(super) struct Link {
     bridge: Option<SocketAddr>,
     pub computer: String,
     pub heard_at: Option<Instant>,
+    /// why the last packet couldn't be sent (shown in the row)
+    pub send_error: Option<String>,
 }
 
 /// The computer's side: what plays here, what the phone last said, and whether Discord is there.
@@ -82,6 +84,8 @@ pub(super) struct Host {
     pub phone_at: Option<Instant>,
     pub phone_ip: String,
     pub discord: bool,
+    /// what Discord said when it refused the last status
+    pub discord_error: Option<String>,
     pub port_error: Option<String>,
 }
 
@@ -189,8 +193,9 @@ fn host_discord(host: HostRef) {
             continue;
         }
         let c = conn.as_mut().expect("connected above");
-        if c.set_activity(act.clone()).is_ok() {
+        if let Ok(refused) = c.set_activity(act.clone()) {
             shown = act;
+            host.lock().unwrap().discord_error = refused;
         } else {
             conn = None;
             host.lock().unwrap().discord = false;
@@ -254,7 +259,11 @@ impl App {
             if let Some(e) = &h.port_error {
                 return format!("Showing what this computer plays; {e}");
             }
-            let discord = if h.discord { "Discord connected" } else { "Discord isn't open (or nothing to show yet)" };
+            let discord = match (&h.discord_error, h.discord) {
+                (Some(e), true) => format!("Discord refused the status: {e}"),
+                (None, true) => "Discord connected".to_string(),
+                _ => "Discord isn't open (or nothing to show yet)".to_string(),
+            };
             let phone = match h.phone_at {
                 Some(t) if t.elapsed() < PHONE_STALE => " · your phone is connected".to_string(),
                 _ => " · no word from your phone yet".to_string(),
@@ -266,7 +275,14 @@ impl App {
         }
         match self.link.heard_at {
             Some(t) if t.elapsed() < Duration::from_secs(60) => format!("Connected to {}", self.link.computer),
-            _ => "Looking for Pulse on your computer, on this Wi-Fi… (it answers while a song plays)".into(),
+            _ => match &self.link.send_error {
+                Some(e) => format!("Can't send to your computer ({e})"),
+                None if self.link.sent_at.is_none() => "Play a song: Pulse then looks for your computer on this Wi-Fi".into(),
+                None => format!(
+                    "Looking for Pulse on your computer, on this Wi-Fi… (this phone: {})",
+                    local_ip().map_or("no Wi-Fi address".to_string(), |ip| ip.to_string())
+                ),
+            },
         }
     }
 
@@ -341,11 +357,18 @@ impl App {
             to.push(SocketAddr::from((ip, presence::PORT)));
         }
         to.extend(self.link.bridge);
+        let mut sent_any = false;
+        let mut error = None;
         for addr in to {
-            if let Err(e) = sock.send_to(&packet, addr) {
-                journal(&format!("discord: sending to {addr}: {e}"));
+            match sock.send_to(&packet, addr) {
+                Ok(_) => sent_any = true,
+                Err(e) => {
+                    journal(&format!("discord: sending to {addr}: {e}"));
+                    error = Some(format!("{addr}: {e}"));
+                }
             }
         }
+        self.link.send_error = if sent_any { None } else { error };
         self.link.sent = Some((np.title.clone(), playing));
         self.link.sent_at = Some(Instant::now());
         self.discord_read_acks(&code);
