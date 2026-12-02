@@ -635,8 +635,18 @@ impl App {
                 Self::buttons(
                     "discord_new_code",
                     &format!("Code for your phone: {}", self.discord_host_code()),
-                    "On your phone: Settings → Integrations → Show on Discord, switch it on and enter this code. Phone and computer on the same Wi-Fi.",
+                    &format!(
+                        "On your phone: Settings → Integrations → Show on Discord, switch it on and enter this code. Phone and computer on the same Wi-Fi.{}",
+                        super::discord::local_ip().map(|ip| format!(" If the phone doesn't find this computer, enter its address there too: {ip}")).unwrap_or_default()
+                    ),
                     &["New code"],
+                ),
+                #[cfg(windows)]
+                Self::buttons(
+                    "discord_firewall",
+                    "Phone not found?",
+                    "Windows Firewall may keep the phone out. This lets Pulse receive from your phone (Windows asks for permission)",
+                    &["Allow"],
                 ),
             ],
         );
@@ -644,16 +654,31 @@ impl App {
         {
             let mut code = Row::new("pulse_discord_code", 8, "Code", "The 6 digits in Pulse on your computer: Settings → Integrations → Show on Discord").options(&["123456"]);
             code.0.text = self.store.get("pulse_discord_code").unwrap_or("").into();
+            let mut pc = Row::new(
+                "pulse_discord_pc",
+                8,
+                "Computer's address (if it isn't found)",
+                "Usually not needed. Pulse on your computer shows it under the code, like 192.168.1.20",
+            )
+            .options(&["192.168.1.20"]);
+            pc.0.text = self.store.get("pulse_discord_pc").unwrap_or("").into();
             group(
                 "Show on Discord",
                 "Your Discord status shows what you play here (\"Listening to Pulse\"). Discord on a phone doesn't allow that, so Pulse on your computer does it: open it there, with Discord, on the same Wi-Fi.",
-                vec![switch, code],
+                vec![switch, code, pc],
             )
         }
     }
 
     /// A text field changed (kept as typed; only the pairing code has one so far).
     pub(super) fn settings_text(&mut self, id: &str, text: &str) {
+        if id == "pulse_discord_pc" {
+            self.store.set("pulse_discord_pc", text.trim());
+            self.persist();
+            if text.trim().parse::<std::net::Ipv4Addr>().is_ok() {
+                self.discord_update(true);
+            }
+        }
         if id == "pulse_discord_code" {
             let code = pulse_core::presence::clean_code(text);
             self.store.set("pulse_discord_code", code.clone());
@@ -701,6 +726,18 @@ impl App {
             "discord_new_code" => {
                 self.new_discord_code();
                 self.toast("New code: enter it on your phone");
+            }
+            #[cfg(windows)]
+            "discord_firewall" => {
+                self.toast("Windows asks for permission…");
+                // the question waits for an answer: not on the UI thread
+                std::thread::spawn(|| {
+                    let msg = match super::discord::allow_in_firewall() {
+                        Ok(()) => "Allowed: play a song on your phone to try it".to_string(),
+                        Err(e) => format!("Not allowed: {e}"),
+                    };
+                    super::later(move |a| a.toast(&msg));
+                });
             }
             "updates" => {
                 if self.update.found.is_some() {

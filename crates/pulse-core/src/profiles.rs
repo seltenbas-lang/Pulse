@@ -23,6 +23,7 @@ const DEVICE: &[&str] = &[
     "pulse_update_snooze",
     "pulse_update_beta",
     "pulse_discord_host_code",
+    "pulse_discord_pc",
     "pulse_welcome_done",
     "pulse_bg_asked",
     "pulse_scale_rebased_v2",

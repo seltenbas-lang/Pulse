@@ -8,7 +8,53 @@
 
 use super::*;
 use pulse_core::presence::{self, Ack, KIND_ACK, KIND_PLAYING, NowPlaying};
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+
+/// This device's address on the Wi-Fi (the one its traffic leaves from; nothing is sent to find it).
+pub(super) fn local_ip() -> Option<Ipv4Addr> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    match s.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
+        _ => None,
+    }
+}
+
+/// Windows Firewall: lets the phone's packets in to Pulse (the rule for this pulse.exe, replacing a
+/// "block" one Windows made if its question was answered with Cancel). Asks for admin rights.
+#[cfg(windows)]
+pub(super) fn allow_in_firewall() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string().replace('\'', "''");
+    let script = format!(
+        "Get-NetFirewallApplicationFilter -Program '{exe}' -ErrorAction SilentlyContinue | Get-NetFirewallRule | Remove-NetFirewallRule; \
+         Remove-NetFirewallRule -DisplayName 'Pulse' -ErrorAction SilentlyContinue; \
+         New-NetFirewallRule -DisplayName 'Pulse' -Description 'Pulse: songs from your phone for Discord' -Direction Inbound -Program '{exe}' -Protocol UDP -LocalPort {} -Action Allow -Profile Any",
+        presence::PORT
+    );
+    // PowerShell's -EncodedCommand: the script as UTF-16LE, base64 (no quoting to get wrong)
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let inner = format!("-NoProfile -WindowStyle Hidden -EncodedCommand {}", base64(&bytes));
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &format!("Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '{inner}'")])
+        .creation_flags(0x0800_0000) // no console window
+        .status()
+        .map_err(|e| e.to_string())
+        .and_then(|s| if s.success() { Ok(()) } else { Err("Windows didn't allow it".into()) })
+}
+
+#[cfg(windows)]
+fn base64(data: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            out.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
 
 /// While playing, the computer hears from the phone at least this often (it drops the phone's song
 /// after 45 s of silence, e.g. when the phone leaves the Wi-Fi).
@@ -210,8 +256,8 @@ impl App {
             }
             let discord = if h.discord { "Discord connected" } else { "Discord isn't open (or nothing to show yet)" };
             let phone = match h.phone_at {
-                Some(t) if t.elapsed() < PHONE_STALE => " · your phone is connected",
-                _ => "",
+                Some(t) if t.elapsed() < PHONE_STALE => " · your phone is connected".to_string(),
+                _ => " · no word from your phone yet".to_string(),
             };
             return format!("{discord}{phone}");
         }
@@ -283,10 +329,22 @@ impl App {
         }
         let Some(sock) = &self.link.sock else { return };
         let packet = presence::seal(&code, KIND_PLAYING, &np);
-        // to everyone on the Wi-Fi (the bridge isn't known yet, or moved), and to the bridge itself
-        let _ = sock.send_to(&packet, ("255.255.255.255", presence::PORT));
-        if let Some(b) = self.link.bridge {
-            let _ = sock.send_to(&packet, b);
+        // to everyone on the Wi-Fi (the computer isn't known yet, or moved): the plain broadcast and
+        // this network's own (some routers pass only one of them); to the address typed in, if any;
+        // and to the computer that answered last
+        let mut to = vec![SocketAddr::from(([255, 255, 255, 255], presence::PORT))];
+        if let Some(ip) = local_ip() {
+            let o = ip.octets();
+            to.push(SocketAddr::from(([o[0], o[1], o[2], 255], presence::PORT)));
+        }
+        if let Ok(ip) = self.store.get("pulse_discord_pc").unwrap_or("").trim().parse::<Ipv4Addr>() {
+            to.push(SocketAddr::from((ip, presence::PORT)));
+        }
+        to.extend(self.link.bridge);
+        for addr in to {
+            if let Err(e) = sock.send_to(&packet, addr) {
+                journal(&format!("discord: sending to {addr}: {e}"));
+            }
         }
         self.link.sent = Some((np.title.clone(), playing));
         self.link.sent_at = Some(Instant::now());
