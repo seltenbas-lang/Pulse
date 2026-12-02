@@ -709,11 +709,13 @@ component LyricTools inherits HorizontalLayout {
 }
 
 // One settings row as Rust describes it (app.rs settings_groups). kind:
-// 0 text, 1 switch, 2 slider, 3 chips, 4 dropdown, 5 buttons, 6 colour swatches, 7 removable chips
+// 0 text, 1 switch, 2 slider, 3 chips, 4 dropdown, 5 buttons, 6 colour swatches, 7 removable chips,
+// 8 a text field
 component SetItemView inherits Rectangle {
     in property <SetItem> item;
     callback change(string, float);
     callback action(string, int);
+    callback text-changed(string, string);
     opacity: root.item.disabled ? 0.45 : 1;
     height: body.preferred-height;
     body := VerticalLayout {
@@ -772,6 +774,12 @@ component SetItemView inherits Rectangle {
                         if round(root.item.value) == i: Icon { stroke-path: "M5 12l5 5L20 7"; tint: #121212; width: 16px; height: 16px; stroke-w: 3px; }
                         TouchArea { clicked => { root.change(root.item.id, i); } }
                     }
+                }
+                // kind 8: a text field (its placeholder in options[0])
+                if root.item.kind == 8: NameField {
+                    placeholder: root.item.options.length > 0 ? root.item.options[0] : "";
+                    text: root.item.text;
+                    edited(t) => { root.text-changed(root.item.id, t); }
                 }
                 if root.item.kind == 7: VerticalLayout {
                     spacing: 6px;
@@ -865,6 +873,7 @@ export component AppWindow inherits Window {
     in property <float> bg-opacity: 1;
     callback set-change(string, float);
     callback set-action(string, int);
+    callback set-text(string, string);
     in property <string> cache-size;
     in property <int> cache-limit: 1;
     in property <string> music-folder;
@@ -1395,6 +1404,7 @@ export component AppWindow inherits Window {
                                 item: it;
                                 change(id, v) => { root.set-change(id, v); }
                                 action(id, i) => { root.set-action(id, i); }
+                                text-changed(id, t) => { root.set-text(id, t); }
                             }
                         }
                     }

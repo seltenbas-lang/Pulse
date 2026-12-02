@@ -26,6 +26,7 @@ use crate::{
     AppWindow, IconTint, LyricLine, Prefs, ProfileRow, SyncLine, SetGroupData, SetItem, SettingsSection, Theme, Tile, TrackRow,
 };
 
+mod discord;
 mod lyrics_tools;
 mod updates;
 mod profiles;
@@ -322,6 +323,8 @@ struct App {
     update: updates::State,
     /// the question shown (`ask`), waiting for its answer
     asking: Option<updates::Ask>,
+    /// Show on Discord: the link to Pulse Bridge on the computer
+    link: discord::Link,
 }
 
 thread_local! {
@@ -589,6 +592,7 @@ pub fn run(platform: Platform) -> Result<(), String> {
         current_growing: None,
         update: updates::State::default(),
         asking: None,
+        link: discord::Link::default(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
     ui.set_version(APP_VERSION.into());
@@ -839,6 +843,9 @@ fn wire(ui: &AppWindow) {
     });
     ui.on_set_change(|id, v| {
         with(|a| a.settings_change(&id, v));
+    });
+    ui.on_set_text(|id, t| {
+        with(|a| a.settings_text(&id, &t));
     });
     ui.on_set_action(|id, i| {
         with(|a| a.settings_action(&id, i.max(0) as usize));
@@ -2720,6 +2727,8 @@ impl App {
             (self.platform.media)(&info);
             self.last_media = info;
         }
+        // and the Discord status on the computer (on changes, and every 15 s while playing)
+        self.discord_update(false);
     }
 
     // ---------- storage ----------

@@ -21,6 +21,21 @@ it, install this one, then **Settings → Storage → Restore a backup**.
 
 Phones: 64-bit ARM (arm64-v8a), Android 8.0 or newer. An x86_64 build is included for emulators.
 
+## Show on Discord
+
+Your Discord status can show what Pulse plays on your phone ("Listening to Pulse", with title, artist,
+cover and the time bar). Discord on a phone doesn't let apps do this, so a small helper on your
+Windows computer does it: **Pulse Bridge** (`PulseBridge-<version>.exe` in each release).
+
+1. Run Pulse Bridge on the computer (with Discord open). Its icon sits in the tray; its menu shows a
+   6-digit pairing code. It starts with Windows from then on (switchable in the menu).
+2. On the phone: **Settings → Integrations → Show on Discord**, switch it on and enter the code.
+   The row then says "Connected to <your computer>".
+
+The phone and the computer must be on the same Wi-Fi. What the phone sends is encrypted with the
+pairing code. The first time, Windows may warn about an unknown app (More info → Run anyway) and ask
+whether Pulse Bridge may use the network: allow it on private networks.
+
 ## What's in it
 
 [PARITY.md](PARITY.md) lists every setting and screen of the original and where each stands: ported,
@@ -32,6 +47,7 @@ crates/pulse-net     YouTube / YouTube Music / SoundCloud search and audio, HLS,
 crates/pulse-audio   decoding (symphonia), the EQ chain, speed and pitch, output (cpal / AAudio)
 crates/pulse-store   the original's storage keys in one JSON file; profiles; backups
 crates/pulse-app     the Slint UI and controller; the Android entry point and JNI bridge
+crates/pulse-bridge  Pulse Bridge, the Windows tray helper behind "Show on Discord"
 android/             the Java layer: media session, notification, audio focus, screen-off player,
                      file picker, update installer; Gradle files
 app-cases/           recorded results of the original's JavaScript, for the parity tests

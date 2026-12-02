@@ -59,7 +59,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android,x86_64-pc-windows-gnu
 
       - uses: Swatinem/rust-cache@v2
 
@@ -95,10 +95,19 @@ jobs:
           cargo install cargo-ndk --locked
           ./build-android.sh release
 
+      # Pulse Bridge: the Windows tray helper that shows the phone's songs on Discord
+      - name: Build Pulse Bridge for Windows
+        run: |
+          sudo apt-get install -y -q gcc-mingw-w64-x86-64 > /dev/null
+          cargo build -p pulse-bridge --release --target x86_64-pc-windows-gnu
+          cp target/x86_64-pc-windows-gnu/release/pulse-bridge.exe "dist/PulseBridge-${{ steps.v.outputs.version }}.exe"
+
       - uses: actions/upload-artifact@v4
         with:
           name: pulse-${{ steps.v.outputs.version }}
-          path: dist/pulse-${{ steps.v.outputs.version }}.apk
+          path: |
+            dist/pulse-${{ steps.v.outputs.version }}.apk
+            dist/PulseBridge-${{ steps.v.outputs.version }}.exe
 
       - name: Publish the release
         if: github.ref_type == 'tag' || inputs.publish
@@ -109,5 +118,5 @@ jobs:
           pre=""
           title="Pulse $v"
           if [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse $v (beta)"; fi
-          gh release create "v$v" "dist/pulse-$v.apk" --target "$GITHUB_SHA" $pre \
+          gh release create "v$v" "dist/pulse-$v.apk" "dist/PulseBridge-$v.exe" --target "$GITHUB_SHA" $pre \
             --title "$title" --generate-notes

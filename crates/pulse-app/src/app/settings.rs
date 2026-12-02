@@ -251,6 +251,18 @@ impl App {
             2 => self.theme_groups(),
             3 => self.tracks_groups(),
             4 => vec![
+                group("Show on Discord", "Your Discord status shows what you play here (\"Listening to Pulse\"). It needs Pulse Bridge running on your Windows computer, with Discord open, on the same Wi-Fi. Pulse Bridge is on the Pulse download page and the GitHub releases.", vec![
+                    {
+                        let mut r = Row::new("pulse_discord_presence", 1, "Show what I play on Discord", &self.discord_status());
+                        r.0.on = self.discord_on();
+                        r
+                    },
+                    {
+                        let mut r = Row::new("pulse_discord_code", 8, "Pairing code", "The 6 digits in Pulse Bridge's menu (its icon in the Windows tray)").options(&["123456"]);
+                        r.0.text = self.store.get("pulse_discord_code").unwrap_or("").into();
+                        r
+                    },
+                ]),
                 group("Listening activity", "", vec![
                     Self::buttons("lastfm", "Last.fm scrobbling", "Send the songs you play to your Last.fm profile", &["Connect"])
                         .disabled(true)
@@ -561,6 +573,13 @@ impl App {
                 self.store.set("pulse_cache_limit_mb", mb.to_string());
             }
             "lang" => {}
+            "pulse_discord_presence" => {
+                self.store.set("pulse_discord_presence", if v != 0.0 { "1" } else { "0" });
+                self.persist();
+                self.discord_update(true);
+                self.show_settings_groups();
+                return;
+            }
             "pulse_update_beta" => {
                 self.store.set("pulse_update_beta", if v != 0.0 { "1" } else { "0" });
                 self.update.found = None;
@@ -611,6 +630,20 @@ impl App {
             self.apply_ui_scale();
         }
         self.show_settings_groups();
+    }
+
+    /// A text field changed (kept as typed; only the pairing code has one so far).
+    pub(super) fn settings_text(&mut self, id: &str, text: &str) {
+        if id == "pulse_discord_code" {
+            let code = pulse_core::presence::clean_code(text);
+            self.store.set("pulse_discord_code", code.clone());
+            self.persist();
+            // a full code: try it at once, and show the row's new state
+            if code.len() == 6 {
+                self.discord_update(true);
+                self.show_settings_groups();
+            }
+        }
     }
 
     /// A row's button was pressed.

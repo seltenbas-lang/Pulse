@@ -12,3 +12,4 @@ pub mod search_text;
 pub mod track_match;
 pub mod track_sort;
 pub mod theme;
+pub mod presence;
