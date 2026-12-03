@@ -160,7 +160,8 @@ pub fn activity(np: &pulse_core::presence::NowPlaying, now_ms: u64) -> Value {
         a["timestamps"] = json!({ "start": start, "end": start + (np.duration * 1000.0) as u64 });
     }
     let cover = if np.cover.starts_with("https://") { np.cover.as_str() } else { ICON };
-    a["assets"] = json!({ "large_image": cover, "large_text": "Pulse", "small_image": ICON, "small_text": "Pulse" });
+    // no large_text: Discord shows it as a third line (the album) under the artist
+    a["assets"] = json!({ "large_image": cover, "small_image": ICON, "small_text": "Pulse" });
     // the member list shows the song ("Listening to <title>") rather than the app's name
     a["status_display_type"] = json!(2);
     a
