@@ -108,6 +108,9 @@ pub struct Platform {
     pub media: Box<dyn Fn(&MediaInfo)>,
     /// Commands from the system's media controls: play, pause, toggle, next, prev, seek:<s>.
     pub media_commands: Option<Receiver<String>>,
+    /// Back with nothing left to close: Pulse goes to the background (keeps playing), as Android's
+    /// home screen does with other apps.
+    pub leave: Box<dyn Fn()>,
 }
 
 impl Platform {
@@ -163,6 +166,7 @@ impl Platform {
             }),
             install_apk: Box::new(|_| "updates install themselves only on Android; download the new pulse-pc version from GitHub".to_string()),
             media: Box::new(|_| {}),
+            leave: Box::new(|| {}),
             media_commands: debug_commands(),
             offload: debug_offload(),
             data_dir,
@@ -1051,6 +1055,44 @@ impl App {
                 ui.set_status(SharedString::new());
             }
         });
+    }
+
+    /// Back (Android's button or gesture): closes what's on top, one step at a time; on the home
+    /// page with nothing open, Pulse goes to the background instead of closing.
+    fn back(&mut self) {
+        let ui = &self.ui;
+        if ui.get_ask_shown() {
+            self.answered(false);
+        } else if ui.get_menu_open() {
+            ui.set_menu_open(false);
+        } else if ui.get_prof_confirm() >= 0 {
+            ui.set_prof_confirm(-1);
+        } else if ui.get_prof_edit() != -1 {
+            ui.set_prof_edit(-1);
+            ui.invoke_drop_focus();
+        } else if ui.get_karaoke() {
+            ui.set_karaoke(false);
+        } else if ui.get_syncing() {
+            ui.set_syncing(false);
+        } else if ui.get_lyrics_editing() {
+            ui.set_lyrics_editing(false);
+            ui.invoke_drop_focus();
+        } else if ui.get_audio_open() {
+            ui.set_audio_open(false);
+        } else if ui.get_player_open() {
+            ui.set_player_open(false);
+        } else if ui.get_page() == 4 && ui.get_settings_page() > 0 {
+            ui.set_settings_page(0);
+        } else if ui.get_page() != 0 {
+            self.nav(0);
+        } else if !ui.get_query().is_empty() {
+            // the search results: back to the home page
+            ui.set_query(SharedString::new());
+            ui.invoke_drop_focus();
+            self.refresh_all();
+        } else {
+            (self.platform.leave)();
+        }
     }
 
     fn nav(&mut self, page: i32) {
@@ -2574,6 +2616,8 @@ impl App {
         let handled = !cmds.is_empty();
         for c in cmds {
             match c.as_str() {
+                // Android's back button or gesture
+                "back" => self.back(),
                 "play" => {
                     if !self.p_is_playing() {
                         self.toggle_play();

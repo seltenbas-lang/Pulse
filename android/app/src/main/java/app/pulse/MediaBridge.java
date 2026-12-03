@@ -34,6 +34,12 @@ public final class MediaBridge {
     /** Opens the system file picker for a Pulse backup or Riff account file. */
     public static void pickBackup() { pickFile("*/*"); }
 
+    /** Back with nothing left to close in Pulse: to the background, still playing (not closed). */
+    public static void moveToBack() {
+        Activity a = activity;
+        if (a != null) a.runOnUiThread(() -> a.moveTaskToBack(true));
+    }
+
     /** Settings > Theme > Background: a picture from the phone (the same answer path as a backup). */
     public static void pickImage() { pickFile("image/*"); }
 

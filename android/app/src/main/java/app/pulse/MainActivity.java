@@ -25,6 +25,14 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    // back (button or gesture): Pulse closes what's open, one step at a time, and only goes to the
+    // background (still playing) when nothing is left; it used to close the whole app
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        try { MediaBridge.nativeCommand("back"); } catch (Throwable t) { moveTaskToBack(true); }
+    }
+
     // the Rust side drops the text field's focus, so the keyboard doesn't come back on return
     @Override
     protected void onPause() {
