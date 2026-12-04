@@ -27,6 +27,7 @@ use crate::{
 };
 
 mod discord;
+mod eq;
 #[cfg(not(target_os = "android"))]
 mod discord_ipc;
 mod lyrics_tools;
@@ -835,7 +836,14 @@ fn wire(ui: &AppWindow) {
             a.ui.set_pitch(0.0);
             a.ui.set_gain(1.0);
             a.audio_changed(true);
+            a.eq_reset();
         });
+    });
+    ui.on_eq_band(|i, db| {
+        with(|a| a.eq_band(i.max(0) as usize, f64::from(db)));
+    });
+    ui.on_eq_preset_picked(|i| {
+        with(|a| a.eq_preset(i.max(0) as usize));
     });
     ui.on_sleep(|m| {
         with(|a| a.set_sleep(m));
@@ -1444,20 +1452,10 @@ impl App {
                 .position(|m| *m == sort)
                 .unwrap_or(0) as i32,
         );
+        let eq = self.stored_eq();
+        self.show_eq(eq);
         let s = self.audio_settings();
         let n = |v: &Value, d: f64| v.as_f64().unwrap_or(d);
-        // the EQ a restored backup carries still applies (the phone layout has no EQ panel)
-        let mut eq = EqSettings {
-            low: n(&s["eq"]["low"], 0.0),
-            mid: n(&s["eq"]["mid"], 0.0),
-            high: n(&s["eq"]["high"], 0.0),
-            ..Default::default()
-        };
-        for (i, b) in js::list(s.get("eqBands")).iter().take(10).enumerate() {
-            eq.bands[i] = n(b, 0.0);
-        }
-        self.eq_flat = eq.clamped().is_flat();
-        self.player.set_eq(eq.clamped());
         // "Save sound settings" off: speed, pitch and gain start from normal every launch (app.js)
         let keep = self.store.get("pulse_persist_sound_settings") != Some("0");
         let d = |k: &str, default: f64| if keep { n(&s[k], default) } else { default };

@@ -310,6 +310,32 @@ component Slider inherits Rectangle {
 // that travels while the song plays and flattens when paused (pulse_wavy_progress), a bar knob
 // (pulse_progress_knob) and the unplayed track (pulse_progress_bg).
 // a 512px run of wave (amplitude 3px); copies are laid end to end and slid along
+// One equalizer band: a vertical slider from -12 dB (bottom) to +12 dB (top), 0 in the middle.
+// It only reports (changed); the value comes back from the app.
+component VSlider inherits Rectangle {
+    in property <float> minimum: -12;
+    in property <float> maximum: 12;
+    in property <float> value;
+    callback changed(float);
+    property <float> frac: max(0, min(1, (root.value - root.minimum) / (root.maximum - root.minimum)));
+    property <length> knob-y: (1 - root.frac) * (root.height - 4px);
+    property <length> mid: root.height / 2 - 2px;
+    Rectangle { x: (root.width - 6px) / 2; width: 6px; border-radius: 3px; background: Theme.outline-variant; }
+    Rectangle { x: (root.width - 10px) / 2; y: root.mid + 1px; width: 10px; height: 2px; background: Theme.faint; }
+    Rectangle {
+        x: (root.width - 6px) / 2; width: 6px; border-radius: 3px; background: Theme.primary;
+        y: min(root.knob-y, root.mid) + 2px; height: abs(root.knob-y - root.mid);
+    }
+    Rectangle { x: (root.width - 20px) / 2; y: root.knob-y; width: 20px; height: 4px; border-radius: 2px; background: Theme.primary; }
+    ta := TouchArea {
+        function set(y: length) {
+            root.changed(root.minimum + max(0, min(1, 1 - y / root.height)) * (root.maximum - root.minimum));
+        }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.set(self.mouse-y); } }
+        moved => { if (self.pressed) { self.set(self.mouse-y); } }
+    }
+}
+
 component WaveLine inherits Path {
     viewbox-width: 512;
     viewbox-height: 28;
@@ -1004,6 +1030,11 @@ export component AppWindow inherits Window {
     callback audio-changed();
     callback audio-preset(int);
     callback audio-reset();
+    // the equalizer tab: 10 bands (dB), the preset they match (-1 none)
+    in property <[float]> eq-bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    in property <int> eq-preset: 0;
+    callback eq-band(int, float);
+    callback eq-preset-picked(int);
     callback sleep(int); // minutes; -1 end of track; 0 off
     callback nav(int);
 
@@ -1684,11 +1715,12 @@ export component AppWindow inherits Window {
                     height: 44px; border-radius: 22px; background: Theme.surface;
                     HorizontalLayout {
                         padding: 4px;
-                        for icon[i] in [Icons.speed, Icons.moon]: Rectangle {
+                        // speed & pitch, equalizer (tab 2), sleep timer (tab 1)
+                        for t in [{ icon: Icons.speed, tab: 0 }, { icon: Icons.eq, tab: 2 }, { icon: Icons.moon, tab: 1 }]: Rectangle {
                             horizontal-stretch: 1; border-radius: 18px;
-                            background: root.audio-tab == i ? Theme.chip : transparent;
-                            TouchArea { clicked => { root.audio-tab = i; } }
-                            Icon { stroke-path: icon; tint: Theme.text; width: 18px; height: 18px; }
+                            background: root.audio-tab == t.tab ? Theme.chip : transparent;
+                            TouchArea { clicked => { root.audio-tab = t.tab; } }
+                            Icon { stroke-path: t.icon; tint: Theme.text; width: 18px; height: 18px; }
                         }
                     }
                 }
@@ -1730,6 +1762,32 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                }
+                if root.audio-tab == 2: VerticalLayout {
+                    padding-left: 14px; padding-right: 14px; spacing: 10px;
+                    Text { text: "Equalizer presets"; color: Theme.text; font-size: (12.35px) * Theme.fk; }
+                    for r in 6 / root.preset-cols: HorizontalLayout {
+                        spacing: 6px; alignment: start;
+                        for c in root.preset-cols: Chip {
+                            label: ["Flat", "Bass boost", "Treble boost", "Vocal", "Rock", "Electronic"][r * root.preset-cols + c];
+                            active: root.eq-preset == r * root.preset-cols + c;
+                            clicked => { root.eq-preset-picked(r * root.preset-cols + c); }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-top: 10px; spacing: 2px;
+                        for f[i] in ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]: VerticalLayout {
+                            horizontal-stretch: 1; spacing: 6px;
+                            property <int> db: round(root.eq-bands[i]);
+                            Text {
+                                text: (db > 0 ? "+" : "") + db;
+                                color: db == 0 ? Theme.faint : Theme.text; font-size: (11px) * Theme.fk; horizontal-alignment: center;
+                            }
+                            VSlider { height: 150px; value: root.eq-bands[i]; changed(x) => { root.eq-band(i, round(x)); } }
+                            Text { text: f; color: Theme.muted; font-size: (10.5px) * Theme.fk; horizontal-alignment: center; }
+                        }
+                    }
+                    Text { text: "Hz · each band from -12 to +12 dB"; color: Theme.faint; font-size: (11.4px) * Theme.fk; horizontal-alignment: center; }
                 }
                 if root.audio-tab == 1: VerticalLayout {
                     padding-left: 14px; padding-right: 14px; spacing: 12px;
