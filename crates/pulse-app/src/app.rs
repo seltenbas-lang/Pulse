@@ -28,6 +28,7 @@ use crate::{
 
 mod discord;
 mod eq;
+mod spotify_import;
 #[cfg(not(target_os = "android"))]
 mod discord_ipc;
 mod lyrics_tools;
@@ -1820,6 +1821,10 @@ impl App {
     fn search(&mut self, q: String) {
         let q = js::trim(&q).to_string();
         if q.is_empty() {
+            return;
+        }
+        // a Spotify playlist or album link: imported as a playlist
+        if self.try_spotify_import(&q) {
             return;
         }
         let source = self.ui.get_source();

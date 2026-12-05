@@ -4,6 +4,7 @@ pub mod hls;
 pub mod http;
 pub mod lyrics;
 pub mod soundcloud;
+pub mod spotify;
 pub mod youtube;
 
 use serde::{Deserialize, Serialize};

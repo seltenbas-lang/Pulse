@@ -258,7 +258,7 @@ impl App {
                         .note("Not in this version yet: Last.fm needs Pulse's API key and a sign-in page."),
                 ]),
                 group("Import playlists from", "", vec![
-                    Self::buttons("import_spotify", "Spotify", "", &["Import"]).disabled(true).note("Not in this version yet (it needs a Spotify sign-in)."),
+                    Self::buttons("import_spotify", "Spotify", "Paste a public playlist or album link into the search bar (up to 100 songs; each is found on YouTube Music)", &["Import"]),
                     Self::buttons("import_link", "YouTube", "Paste a playlist link into the search bar", &["Import"]),
                     Self::buttons("import_link", "YouTube Music", "Paste a playlist link into the search bar", &["Import"]),
                     Self::buttons("import_sc", "SoundCloud", "", &["Import"]).disabled(true).note("Not in this version yet. A SoundCloud song link in the search bar plays that song."),
@@ -695,6 +695,11 @@ impl App {
     pub(super) fn settings_action(&mut self, id: &str, i: usize) {
         match id {
             "unblock" => self.unblock(i),
+            "import_spotify" => {
+                self.nav(0);
+                self.toast("Paste a Spotify playlist or album link into the search bar");
+                return;
+            }
             "import_link" => {
                 self.nav(0);
                 self.toast("Paste a YouTube or YouTube Music playlist link into the search bar");
