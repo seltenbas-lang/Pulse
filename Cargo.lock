@@ -4132,9 +4132,10 @@ dependencies = [
 
 [[package]]
 name = "pulse-app"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "android-activity 0.6.1",
+ "arboard",
  "image",
  "jni 0.21.1",
  "jpeg-decoder",
@@ -4152,7 +4153,7 @@ dependencies = [
 
 [[package]]
 name = "pulse-audio"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "cpal",
  "symphonia",
@@ -4160,7 +4161,7 @@ dependencies = [
 
 [[package]]
 name = "pulse-core"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "aes-gcm",
  "flate2",
@@ -4175,7 +4176,7 @@ dependencies = [
 
 [[package]]
 name = "pulse-net"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "pulse-core",
@@ -4190,7 +4191,7 @@ dependencies = [
 
 [[package]]
 name = "pulse-store"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "indexmap",
  "pulse-core",

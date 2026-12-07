@@ -11,9 +11,23 @@ import android.os.Bundle;
 public class MainActivity extends NativeActivity {
     static final int PICK_BACKUP = 41;
 
+    // the screen going off / on: only with the screen off does Android's player take the song
+    // (leaving Pulse with the screen on, e.g. for the keyboard's voice typing, keeps Pulse's own)
+    private final android.content.BroadcastReceiver screen = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, Intent i) {
+            String cmd = Intent.ACTION_SCREEN_OFF.equals(i.getAction()) ? "screen-off" : "screen-on";
+            try { MediaBridge.nativeCommand(cmd); } catch (Throwable ignored) {}
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        android.content.IntentFilter f = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        // Android 13+ wants to know; system broadcasts still arrive with NOT_EXPORTED
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screen, f);
         // the music on the phone, and the playback notification (Android 13+ asks for both)
         if (Build.VERSION.SDK_INT >= 33) {
             String[] want = { Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS };
@@ -51,6 +65,12 @@ public class MainActivity extends NativeActivity {
     protected void onStart() {
         super.onStart();
         try { MediaBridge.nativeCommand("foreground"); } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(screen); } catch (Throwable ignored) {}
+        super.onDestroy();
     }
 
     @Override

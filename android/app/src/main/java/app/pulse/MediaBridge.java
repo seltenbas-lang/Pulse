@@ -34,6 +34,20 @@ public final class MediaBridge {
     /** Opens the system file picker for a Pulse backup or Riff account file. */
     public static void pickBackup() { pickFile("*/*"); }
 
+    /** Android's share sheet with a song's text and link. */
+    public static void share(String text) {
+        Activity a = activity;
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            try {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                a.startActivity(Intent.createChooser(send, "Share song"));
+            } catch (Throwable ignored) {}
+        });
+    }
+
     /** Back with nothing left to close in Pulse: to the background, still playing (not closed). */
     public static void moveToBack() {
         Activity a = activity;

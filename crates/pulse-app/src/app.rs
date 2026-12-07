@@ -108,6 +108,9 @@ pub struct Platform {
     pub install_apk: Box<dyn Fn(&Path) -> String>,
     /// Tells the system's media controls (notification, lock screen) what is playing.
     pub media: Box<dyn Fn(&MediaInfo)>,
+    /// Shares a song's text and link: Android's share sheet; on a computer, the clipboard. What
+    /// the person is told afterwards ("" when the system's own screen says enough).
+    pub share: Box<dyn Fn(&str) -> String>,
     /// Commands from the system's media controls: play, pause, toggle, next, prev, seek:<s>.
     pub media_commands: Option<Receiver<String>>,
     /// Back with nothing left to close: Pulse goes to the background (keeps playing), as Android's
@@ -168,6 +171,7 @@ impl Platform {
             }),
             install_apk: Box::new(|_| "updates install themselves only on Android; download the new pulse-pc version from GitHub".to_string()),
             media: Box::new(|_| {}),
+            share: Box::new(copy_to_clipboard),
             leave: Box::new(|| {}),
             media_commands: debug_commands(),
             offload: debug_offload(),
@@ -324,6 +328,12 @@ struct App {
     background: bool,
     /// Android's player has the song (screen off, sound untouched)
     offloaded: bool,
+    /// the screen is off (Android says so): only then does Android's player take the song
+    screen_off: bool,
+    /// where the song was when Android's player took it, and the last spot it reported: if it
+    /// can't say where it is any more (it failed, or something took the sound), Pulse carries on
+    /// from there instead of the start
+    offload_pos: f64,
     /// the playing song's file, and the one the app's engine has loaded
     current_file: Option<PathBuf>,
     engine_file: Option<PathBuf>,
@@ -427,6 +437,33 @@ pub fn entry_track(e: &Entry, platform: &str) -> Value {
         t["artistId"] = json!(c);
     }
     t
+}
+
+/// "Share" on a computer: the text goes to the clipboard.
+#[cfg(not(target_os = "android"))]
+fn copy_to_clipboard(text: &str) -> String {
+    match arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())) {
+        Ok(()) => "Link copied: paste it anywhere".to_string(),
+        Err(e) => format!("Couldn't copy the link: {e}"),
+    }
+}
+
+#[cfg(target_os = "android")]
+fn copy_to_clipboard(_: &str) -> String {
+    String::new()
+}
+
+/// A song's link for sharing: YouTube Music songs open in YouTube Music, YouTube videos on YouTube,
+/// SoundCloud tracks on SoundCloud. None for a file on the device.
+fn share_link(t: &Value) -> Option<String> {
+    let url = js::str_or_empty(t.get("url"));
+    let id = js::str_or_empty(t.get("id"));
+    match js::str_or_empty(t.get("platform")).as_str() {
+        "ytmusic" if !id.is_empty() => Some(format!("https://music.youtube.com/watch?v={id}")),
+        "youtube" if !id.is_empty() => Some(format!("https://www.youtube.com/watch?v={id}")),
+        _ if url.starts_with("https://") || url.starts_with("http://") => Some(url),
+        _ => None,
+    }
 }
 
 /// YouTube Music's thumbnails come as =w60-h60: ask for a size the player can show.
@@ -604,6 +641,8 @@ pub fn run(platform: Platform) -> Result<(), String> {
         ticker_ms: 0,
         background: false,
         offloaded: false,
+        screen_off: false,
+        offload_pos: 0.0,
         current_file: None,
         engine_file: None,
         eq_flat: true,
@@ -1940,7 +1979,7 @@ impl App {
             return;
         };
         let removable = matches!(list, FAVS | HIST | QUEUE | PLAYLIST);
-        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into()];
+        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into(), "Share".into()];
         if removable {
             items.push(
                 match list {
@@ -2030,9 +2069,10 @@ impl App {
                     self.queue.push(track);
                     self.after_queue_change("Added to queue");
                 }
-                2 if removable => self.remove_from(list, index, &track),
-                i if i == 2 + usize::from(removable) => self.toggle_block_song(&track),
-                i if i == 3 + usize::from(removable) => {
+                2 => self.share_track(&track),
+                3 if removable => self.remove_from(list, index, &track),
+                i if i == 3 + usize::from(removable) => self.toggle_block_song(&track),
+                i if i == 4 + usize::from(removable) => {
                     self.toggle_block_artist(&js::str_or_empty(track.get("artist")))
                 }
                 _ => {}
@@ -2061,6 +2101,20 @@ impl App {
                 self.toast(&format!("Added to {name}"));
             }
             None => {}
+        }
+    }
+
+    /// "Share" in a song's menu: its title, artist and link (YouTube, YouTube Music or SoundCloud).
+    fn share_track(&mut self, track: &Value) {
+        let Some(link) = share_link(track) else {
+            self.toast("This song is a file on this device: it has no link to share");
+            return;
+        };
+        let (title, artist) = (js::str_or_empty(track.get("title")), js::str_or_empty(track.get("artist")));
+        let text = if artist.is_empty() { format!("{title}\n{link}") } else { format!("{title} – {artist}\n{link}") };
+        let said = (self.platform.share)(&text);
+        if !said.is_empty() {
+            self.toast(&said);
         }
     }
 
@@ -2523,8 +2577,18 @@ impl App {
 
     fn p_position(&self) -> f64 {
         match (&self.platform.offload, self.offloaded) {
-            (Some(o), true) => o.position().unwrap_or(0.0),
+            (Some(o), true) => o.position().unwrap_or(self.offload_pos),
             _ => self.player.position(),
+        }
+    }
+
+    /// Remembers where Android's player is (each tick while it plays): see `offload_pos`.
+    fn note_offload_pos(&mut self) {
+        if let (Some(o), true) = (&self.platform.offload, self.offloaded)
+            && let Some(p) = o.position()
+            && p > 0.5
+        {
+            self.offload_pos = p;
         }
     }
 
@@ -2563,7 +2627,9 @@ impl App {
     /// Screen off: hand the playing song to Android's player at the same spot, so the phone can
     /// decode it on its audio processor while the CPU sleeps.
     fn hand_over(&mut self) {
-        if self.offloaded || self.offload_refused || !self.player.is_playing() || !self.loaded || !self.sound_untouched() {
+        // only with the screen off: leaving Pulse for a moment (the keyboard's voice typing, a
+        // share sheet, another app) keeps it on its own engine
+        if !self.screen_off || self.offloaded || self.offload_refused || !self.player.is_playing() || !self.loaded || !self.sound_untouched() {
             return;
         }
         let (Some(o), Some(path)) = (&self.platform.offload, &self.current_file) else { return };
@@ -2571,6 +2637,7 @@ impl App {
         self.player.pause();
         if o.play(&path.to_string_lossy(), pos, self.volume * self.gain) {
             self.offloaded = true;
+            self.offload_pos = pos;
             journal(&format!("playback: Android's player from {pos:.1} s"));
         } else {
             self.player.play();
@@ -2593,7 +2660,15 @@ impl App {
             }
             None => (None, false),
         };
-        let pos = pos.unwrap_or(0.0);
+        // Android's player lost track (failed, released, or reports 0 after it had played on):
+        // the last spot it gave, never the song's start
+        let pos = match pos {
+            Some(p) if p > 0.5 || self.offload_pos < 1.0 => p,
+            _ => {
+                journal(&format!("playback: Android's player had no position, carrying on from {:.1} s", self.offload_pos));
+                self.offload_pos
+            }
+        };
         if let Some(path) = self.current_file.clone() {
             if self.engine_file.as_ref() == Some(&path) {
                 self.player.seek(pos);
@@ -2649,6 +2724,14 @@ impl App {
                 // Android onStop / onStart: the app left the screen or came back
                 "background" => self.set_background(true),
                 "foreground" => self.set_background(false),
+                // the screen itself (Android's screen on / off broadcasts)
+                "screen-off" => {
+                    self.screen_off = true;
+                    if self.background {
+                        self.hand_over();
+                    }
+                }
+                "screen-on" => self.screen_off = false,
                 s if s.starts_with("focus:") => journal(&format!("audio {s}")),
                 s => {
                     if let Some(t) = s.strip_prefix("seek:").and_then(|t| t.parse::<f64>().ok()) {
@@ -2717,6 +2800,7 @@ impl App {
         if self.background {
             self.hand_over();
         }
+        self.note_offload_pos();
         while let Ok(ev) = self.events.try_recv() {
             match ev {
                 Event::Loaded { duration } => {
@@ -3139,6 +3223,18 @@ async fn fetch_thumb(net: &Net, url: &str, size: u32) -> Option<(u32, u32, Vec<u
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn share_links() {
+        let ytm = json!({ "id": "abc", "platform": "ytmusic", "url": "https://www.youtube.com/watch?v=abc" });
+        assert_eq!(share_link(&ytm).as_deref(), Some("https://music.youtube.com/watch?v=abc"));
+        let yt = json!({ "id": "xyz", "platform": "youtube" });
+        assert_eq!(share_link(&yt).as_deref(), Some("https://www.youtube.com/watch?v=xyz"));
+        let sc = json!({ "id": "https://soundcloud.com/a/b", "platform": "soundcloud", "url": "https://soundcloud.com/a/b" });
+        assert_eq!(share_link(&sc).as_deref(), Some("https://soundcloud.com/a/b"));
+        let file = json!({ "id": "/storage/emulated/0/Music/a.mp3", "platform": "local", "url": "/storage/emulated/0/Music/a.mp3" });
+        assert_eq!(share_link(&file), None);
+    }
     use super::*;
 
     #[test]

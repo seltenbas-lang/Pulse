@@ -198,6 +198,7 @@ pub fn main(app: slint::android::AndroidApp) {
     *COMMANDS.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
     let (j1, j2, j3, j4, j5) = (java.clone(), java.clone(), java.clone(), java.clone(), java.clone());
     let j1b = java.clone();
+    let j_share = java.clone();
     let platform = Platform {
         offload: java.clone().map(|j| Box::new(JavaOffload(j)) as Box<dyn crate::app::Offload>),
         data_dir,
@@ -218,6 +219,15 @@ pub fn main(app: slint::android::AndroidApp) {
             if let Some(j) = &j1b {
                 call(j, |env, _, bridge| env.call_static_method(bridge, "moveToBack", "()V", &[]).map(|_| ()));
             }
+        }),
+        share: Box::new(move |text| {
+            if let Some(j) = &j_share {
+                call(j, |env, _, bridge| {
+                    let t = env.new_string(text)?;
+                    env.call_static_method(bridge, "share", "(Ljava/lang/String;)V", &[JValue::Object(&t)]).map(|_| ())
+                });
+            }
+            String::new()
         }),
         pick_image: Box::new(move |done| {
             *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
