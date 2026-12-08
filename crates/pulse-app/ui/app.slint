@@ -81,6 +81,8 @@ export struct LyricLine {
 // The original's user settings (app.js keys in comments); Rust loads them from the store and saves
 // what `set` reports. Bools travel as 0/1.
 export global Prefs {
+    // the progress bar's wave, drawn once by the app at the screen's pixel density (see Progress)
+    in-out property <image> wave;
     in-out property <bool> show-local: true;       // pulse_show_local
     in-out property <bool> hide-engine;            // pulse_hide_engine_btns
     in-out property <bool> compact-engine;         // pulse_compact_engine_btns
@@ -336,6 +338,17 @@ component VSlider inherits Rectangle {
     }
 }
 
+// The wave as a picture (Prefs.wave, white on transparent, tinted here): moving it each frame is a
+// texture draw. As a Path the renderer rebuilt and re-stroked its 32 curves on every frame, which
+// cost the frames that dragging the knob needs. WaveLine is the fallback until the picture exists.
+component WaveImage inherits Image {
+    source: Prefs.wave;
+    colorize: Theme.primary;
+    width: 512px;
+    height: 28px;
+    image-fit: fill;
+}
+
 component WaveLine inherits Path {
     viewbox-width: 512;
     viewbox-height: 28;
@@ -359,7 +372,13 @@ component Progress inherits Rectangle {
     // update made the knob and the wave's end stutter)
     property <float> shown: root.frac;
     animate shown { duration: (root.playing && !ta.pressed ? 260ms : 0ms) * Prefs.motion; easing: linear; }
-    property <length> kx: ta.pressed ? ta.mouse-x.max(0px).min(root.width - 4px) : root.shown * (root.width - 4px);
+    // after a drag the knob stays where it was let go until the position catches up (it used to
+    // jump back to the old spot and glide over once the seek arrived)
+    property <float> dropped: -1;
+    changed shown => { if (root.dropped >= 0 && abs(root.shown - root.dropped) < 0.005) { root.dropped = -1; } }
+    drop-timer := Timer { interval: 1500ms; running: root.dropped >= 0; triggered => { root.dropped = -1; } }
+    property <length> kx: ta.pressed ? ta.mouse-x.max(0px).min(root.width - 4px)
+        : (root.dropped >= 0 ? root.dropped : root.shown) * (root.width - 4px);
     // the wave flattens over 300ms when paused, like the original's
     property <float> amp: Prefs.wavy && root.playing ? 3 : 0;
     animate amp { duration: (300ms) * Prefs.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
@@ -371,8 +390,16 @@ component Progress inherits Rectangle {
         x: 0; width: max(0px, root.kx - 4px); height: root.height; clip: true;
         // playing: the wave travels one wavelength (32px) per second; paused: it fades into a line
         // three 512px copies end to end: long single paths get cut off by the renderer
+        property <length> drift: 1px * (Prefs.awake && Prefs.motion > 0 && root.amp > 0 ? mod(animation-tick() / 1ms * 0.032, 32) : 0);
+        for k in 3: WaveImage {
+            visible: Prefs.wave.width > 0;
+            x: k * 512px - parent.drift;
+            y: (root.height - 28px) / 2;
+            opacity: root.amp / 3;
+        }
         for k in 3: WaveLine {
-            x: k * 512px - 1px * (Prefs.awake && Prefs.motion > 0 && root.amp > 0 ? mod(animation-tick() / 1ms * 0.032, 32) : 0);
+            visible: Prefs.wave.width == 0;
+            x: k * 512px - parent.drift;
             y: (root.height - 28px) / 2;
             opacity: root.amp / 3;
         }
@@ -384,6 +411,7 @@ component Progress inherits Rectangle {
     ta := TouchArea {
         pointer-event(e) => {
             if (e.kind == PointerEventKind.up) {
+                root.dropped = max(0, min(1, self.mouse-x.max(0px).min(root.width - 4px) / (root.width - 4px)));
                 root.released(max(0, min(1, self.mouse-x / root.width)) * root.maximum);
             }
         }

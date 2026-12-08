@@ -339,6 +339,8 @@ struct App {
     engine_file: Option<PathBuf>,
     /// the equaliser does nothing (one of the conditions for handing over to Android's player)
     eq_flat: bool,
+    /// the pixel density the progress bar's wave picture was drawn at (0: not yet)
+    wave_scale: f32,
     /// Android's player turned this song down: don't keep asking (each try is a small hiccup)
     offload_refused: bool,
     /// songs in a row that couldn't be played (after three, playback stops)
@@ -451,6 +453,32 @@ fn copy_to_clipboard(text: &str) -> String {
 #[cfg(target_os = "android")]
 fn copy_to_clipboard(_: &str) -> String {
     String::new()
+}
+
+/// The progress bar's wave: 512 x 28 (logical px) at `scale` pixels per px, white with the stroke in
+/// the alpha (the bar tints it). The same curve as the old Path: humps of 16px, 3px up and down
+/// around the middle (cubic segments that are exactly 14 ∓ 12·t(1-t)), stroked 4px wide.
+fn wave_image(scale: f32) -> Image {
+    let s = f64::from(scale.max(0.5));
+    let (w, h) = ((512.0 * s).round() as u32, (28.0 * s).round() as u32);
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
+    let px = buf.make_mut_slice();
+    for col in 0..w {
+        let x = (f64::from(col) + 0.5) / s;
+        let (seg, t) = ((x / 16.0).floor(), (x / 16.0).fract());
+        let up = if (seg as i64) % 2 == 0 { -1.0 } else { 1.0 };
+        let y0 = 14.0 + up * 12.0 * t * (1.0 - t);
+        let slope = up * 12.0 * (1.0 - 2.0 * t) / 16.0;
+        let norm = (1.0 + slope * slope).sqrt();
+        for row in 0..h {
+            let y = (f64::from(row) + 0.5) / s;
+            // distance to the curve, in device pixels, against half the stroke width
+            let d = (y - y0).abs() / norm * s;
+            let a = (2.0 * s - d + 0.5).clamp(0.0, 1.0);
+            px[(row * w + col) as usize] = Rgba8Pixel { r: 255, g: 255, b: 255, a: (a * 255.0).round() as u8 };
+        }
+    }
+    Image::from_rgba8(buf)
 }
 
 /// A song's link for sharing: YouTube Music songs open in YouTube Music, YouTube videos on YouTube,
@@ -646,6 +674,7 @@ pub fn run(platform: Platform) -> Result<(), String> {
         current_file: None,
         engine_file: None,
         eq_flat: true,
+        wave_scale: 0.0,
         offload_refused: false,
         fail_streak: 0,
         downloads: Arc::default(),
@@ -2790,6 +2819,12 @@ impl App {
 
     fn tick(&mut self) {
         self.schedule_tick();
+        // the wave picture at the screen's density (known once the window is up; it can change)
+        let scale = self.ui.window().scale_factor();
+        if (scale - self.wave_scale).abs() > 0.01 {
+            self.wave_scale = scale;
+            self.ui.global::<Prefs>().set_wave(wave_image(scale));
+        }
         if let Some((done, g)) = &self.current_growing
             && g.done.load(std::sync::atomic::Ordering::Acquire)
         {
