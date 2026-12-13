@@ -305,6 +305,14 @@ component Slider inherits Rectangle {
             if (e.kind == PointerEventKind.up) { root.released(root.value); }
         }
         moved => { if (self.pressed) { self.set(self.mouse-x); } }
+        // mouse wheel / touchpad: 2% of the range per wheel notch (60px), touchpads in between
+        scroll-event(e) => {
+            if (e.delta-y == 0) { return reject; }
+            root.value = max(root.minimum, min(root.maximum, root.value + e.delta-y / 60px * 0.02 * (root.maximum - root.minimum)));
+            root.changed(root.value);
+            root.released(root.value);
+            accept
+        }
     }
 }
 

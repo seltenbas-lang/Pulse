@@ -888,7 +888,7 @@ fn wire(ui: &AppWindow) {
         with(|a| {
             a.volume = v;
             a.apply_volume();
-            a.store.set("pulse_volume", js::num_to_string(f64::from(v)));
+            a.store.set("pulse_vol", js::num_to_string(f64::from(v)));
             a.persist();
         });
     });
@@ -1498,7 +1498,10 @@ impl App {
     }
 
     fn restore_settings(&mut self) {
-        self.volume = self.store.number("pulse_volume", 0.85).clamp(0.0, 1.0) as f32;
+        let v = self.store.number("pulse_vol", -1.0);
+        // saved before the cubed curve (pulse_volume was the loudness itself): keep it as loud as it was
+        let v = if v < 0.0 { self.store.number("pulse_volume", 0.85).clamp(0.0, 1.0).cbrt() } else { v };
+        self.volume = v.clamp(0.0, 1.0) as f32;
         self.ui.set_volume(self.volume);
         self.repeat = match self.store.get("pulse_repeat") {
             Some("1") => Repeat::One,
@@ -1582,7 +1585,13 @@ impl App {
     }
 
     fn apply_volume(&self) {
-        self.player.set_volume(self.volume * self.gain);
+        self.player.set_volume(self.out_volume());
+    }
+
+    /// The slider position as loudness: cubed, so each step sounds about as big as the next
+    /// (a straight line puts nearly all the change in the bottom fifth of the slider).
+    fn out_volume(&self) -> f32 {
+        self.volume.powi(3) * self.gain
     }
 
     /// audio-engine.js playbackFor: with speed+pitch set the rate changes both; speed alone keeps
@@ -2374,7 +2383,7 @@ impl App {
                     Ok(Source::File(path)) => {
                         a.current_file = Some(path.clone());
                         // screen off and handed over: the next song goes to Android's player too
-                        let vol = a.volume * a.gain;
+                        let vol = a.out_volume();
                         let handed = a.offloaded
                             && a.platform
                                 .offload
@@ -2664,7 +2673,7 @@ impl App {
         let (Some(o), Some(path)) = (&self.platform.offload, &self.current_file) else { return };
         let pos = self.player.position();
         self.player.pause();
-        if o.play(&path.to_string_lossy(), pos, self.volume * self.gain) {
+        if o.play(&path.to_string_lossy(), pos, self.out_volume()) {
             self.offloaded = true;
             self.offload_pos = pos;
             journal(&format!("playback: Android's player from {pos:.1} s"));
@@ -2868,7 +2877,7 @@ impl App {
                 self.apply_volume();
             } else if left < 10.0 {
                 self.player
-                    .set_volume(self.volume * self.gain * left / 10.0);
+                    .set_volume(self.out_volume() * left / 10.0);
             }
         }
         let playing = self.p_is_playing();
