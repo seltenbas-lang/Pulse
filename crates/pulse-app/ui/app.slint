@@ -938,6 +938,19 @@ export component AppWindow inherits Window {
     in property <[Tile]> wrapped-artists;
     in-out property <string> ask-input;
     in property <bool> ask-input-shown;
+    in property <string> ask-placeholder: "Name";
+    in property <string> playlist-desc;
+    callback playlist-describe();
+    // dragging: a song on the playlist page (by its handle), a playlist card on Home
+    callback playlist-song-moved(int, int);
+    callback playlist-moved(int, int);
+    property <int> song-drag: -1;
+    property <length> song-dy;
+    property <int> song-target: root.song-drag < 0 ? -1 : max(0, min(root.playlist.length - 1, root.song-drag + round(root.song-dy / 60px)));
+    property <int> card-drag: -1;
+    property <length> card-dx;
+    property <bool> card-dragged;
+    property <int> card-target: root.card-drag < 0 ? -1 : max(0, min(root.playlists.length - 1, root.card-drag + round(root.card-dx / (132px + 12px))));
     callback playlist-play(bool);
     callback playlist-menu();
     callback playlist-rename();
@@ -1267,16 +1280,41 @@ export component AppWindow inherits Window {
                                 Text { text: "New playlist"; color: Theme.text; font-size: (13.3px) * Theme.fk; font-weight: 600; }
                                 Text { text: root.playlists.length == 0 ? "Make your first one" : "Add a new one"; color: Theme.faint; font-size: (11.4px) * Theme.fk; }
                             }
-                            for pl[i] in root.playlists: VerticalLayout {
+                            // hold a card, then drag it sideways to move the playlist
+                            for pl[i] in root.playlists: Rectangle {
+                                width: 132px; height: pcol.preferred-height;
+                                z: root.card-drag == i ? 1 : 0;
+                                if root.card-target == i && root.card-drag != i: Rectangle {
+                                    x: root.card-drag > i ? -8px : 132px + 4px; y: 0; width: 4px; height: 132px; border-radius: 2px; background: Theme.primary;
+                                }
+                              pcol := VerticalLayout {
+                                x: root.card-drag == i ? root.card-dx : 0;
                                 width: 132px; spacing: 6px; alignment: start;
                                 Rectangle {
                                     width: 132px; height: 132px; border-radius: Prefs.corner-m; background: Theme.tile; clip: true;
-                                    TouchArea { clicked => { root.playlist-clicked(i); } }
+                                    drop-shadow-blur: root.card-drag == i ? 18px : 0px; drop-shadow-color: #00000080;
+                                    TouchArea {
+                                        clicked => { if (!root.card-dragged) { root.playlist-clicked(i); } }
+                                        moved => {
+                                            if (self.pressed && (root.card-drag == i || abs(self.mouse-x - self.pressed-x) > 8px)) {
+                                                root.card-drag = i; root.card-dragged = true;
+                                                root.card-dx = self.mouse-x + root.card-dx - self.pressed-x;
+                                            }
+                                        }
+                                        pointer-event(e) => {
+                                            if (e.kind == PointerEventKind.down) { root.card-dragged = false; }
+                                            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                                                if (root.card-drag >= 0 && root.card-target != root.card-drag) { root.playlist-moved(root.card-drag, root.card-target); }
+                                                root.card-drag = -1; root.card-dx = 0;
+                                            }
+                                        }
+                                    }
                                     if pl.art.width > 0: Image { source: pl.art; width: 100%; height: 100%; image-fit: cover; }
                                     if pl.art.width == 0: Icon { stroke-path: Icons.music; tint: Theme.faint; width: 48px; height: 48px; }
                                 }
                                 Text { text: pl.title; color: Theme.text; font-size: (13.3px) * Theme.fk; font-weight: 600; overflow: elide; }
                                 Text { text: pl.subtitle; color: Theme.faint; font-size: (11.4px) * Theme.fk; }
+                              }
                             }
                         }
                     }
@@ -1517,6 +1555,10 @@ export component AppWindow inherits Window {
                             text: root.playlist-name; color: Theme.text; font-size: (20px) * Theme.fk; font-weight: 700; overflow: elide;
                             TouchArea { mouse-cursor: pointer; clicked => { root.playlist-rename(); } }
                         }
+                        if root.playlist-desc != "": Text {
+                            text: root.playlist-desc; color: Theme.muted; font-size: (12.35px) * Theme.fk; wrap: word-wrap; max-height: 3 * 17px; overflow: elide;
+                            TouchArea { mouse-cursor: pointer; clicked => { root.playlist-describe(); } }
+                        }
                         Text { text: root.playlist-sub; color: Theme.muted; font-size: (12.35px) * Theme.fk; overflow: elide; }
                     }
                 }
@@ -1529,12 +1571,49 @@ export component AppWindow inherits Window {
                 if root.playlist.length == 0: Empty { message: "This playlist is empty. Add songs with + on any song."; }
                 ListView {
                     vertical-stretch: 1;
-                    for row[i] in root.playlist: TrackRowItem {
-                        item: row;
-                        clicked => { root.play(6, i); }
-                        fav => { root.fav(6, i); }
-                        add => { root.add(6, i); }
-                        more => { root.more(6, i); }
+                    // each song has a handle on the left: drag it (on a phone: hold it, then drag) to
+                    // move the song; a line shows where it lands
+                    for row[i] in root.playlist: Rectangle {
+                        height: 60px;
+                        z: root.song-drag == i ? 1 : 0;
+                        if root.song-target == i && root.song-drag != i: Rectangle {
+                            y: root.song-drag > i ? 0 : parent.height - 3px; height: 3px; border-radius: 1.5px; background: Theme.primary;
+                        }
+                        Rectangle {
+                            y: root.song-drag == i ? root.song-dy : 0;
+                            border-radius: 12px;
+                            background: root.song-drag == i ? Theme.tile : transparent;
+                            drop-shadow-blur: root.song-drag == i ? 16px : 0px; drop-shadow-color: #00000080;
+                            HorizontalLayout {
+                                Rectangle {
+                                    width: 28px;
+                                    Icon { fill-path: "M8 5h3v3H8zM13 5h3v3h-3zM8 10.5h3v3H8zM13 10.5h3v3h-3zM8 16h3v3H8zM13 16h3v3h-3z"; tint: Theme.faint; width: 18px; height: 18px; }
+                                    TouchArea {
+                                        mouse-cursor: root.song-drag == i ? MouseCursor.grabbing : MouseCursor.grab;
+                                        moved => {
+                                            if (self.pressed) {
+                                                root.song-drag = i;
+                                                // mouse-y moves with the row: add back how far it has moved
+                                                root.song-dy = self.mouse-y + root.song-dy - self.pressed-y;
+                                            }
+                                        }
+                                        pointer-event(e) => {
+                                            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                                                if (root.song-drag >= 0 && root.song-target != root.song-drag) { root.playlist-song-moved(root.song-drag, root.song-target); }
+                                                root.song-drag = -1; root.song-dy = 0;
+                                            }
+                                        }
+                                    }
+                                }
+                                TrackRowItem {
+                                    item: row;
+                                    clicked => { root.play(6, i); }
+                                    fav => { root.fav(6, i); }
+                                    add => { root.add(6, i); }
+                                    more => { root.more(6, i); }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2104,7 +2183,7 @@ export component AppWindow inherits Window {
                     Text { text: root.ask-title; color: Theme.text; font-size: (17px) * Theme.fk; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
                 }
                 if root.ask-text != "": Text { text: root.ask-text; color: Theme.muted; font-size: (13.3px) * Theme.fk; wrap: word-wrap; }
-                if root.ask-input-shown: NameField { text <=> root.ask-input; placeholder: "Name"; accepted => { root.ask-answer(true); } init => { self.focus-all(); } }
+                if root.ask-input-shown: NameField { text <=> root.ask-input; placeholder: root.ask-placeholder; accepted => { root.ask-answer(true); } init => { self.focus-all(); } }
                 HorizontalLayout {
                     spacing: 8px; alignment: end;
                     Pill { label: root.ask-no; filled: false; clicked => { root.ask-answer(false); } }

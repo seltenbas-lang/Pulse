@@ -1,6 +1,7 @@
 //! A playlist's page, as in Spotify: its cover (a picture of your own, or the first song's), its
 //! name (tap to rename), how many songs and how long, Play / Shuffle, and a menu with Rename,
-//! Change cover, Remove cover and Delete playlist.
+//! Change cover, Remove cover and Delete playlist; a description under the name; songs dragged
+//! into a new order by their handle, and the playlists themselves dragged on Home.
 
 use super::*;
 
@@ -26,6 +27,7 @@ impl App {
             sub = format!("{sub}, {}", total_time(secs));
         }
         self.ui.set_playlist_sub(sub.into());
+        self.ui.set_playlist_desc(js::str_or_empty(p.get("description")).into());
         let art = self.playlist_art(p);
         self.ui.set_playlist_art(art);
     }
@@ -55,7 +57,12 @@ impl App {
     pub(super) fn open_playlist_menu(&mut self) {
         let Some(i) = self.playlist else { return };
         let Some(p) = self.store.list(PLAYLISTS).get(i).cloned() else { return };
-        let mut items: Vec<SharedString> = vec!["Rename".into(), "Change cover".into()];
+        let described = !js::str_or_empty(p.get("description")).is_empty();
+        let mut items: Vec<SharedString> = vec![
+            "Rename".into(),
+            if described { "Edit description" } else { "Add description" }.into(),
+            "Change cover".into(),
+        ];
         if !js::str_or_empty(p.get("cover")).is_empty() {
             items.push("Remove cover".into());
         }
@@ -69,6 +76,7 @@ impl App {
     pub(super) fn playlist_menu_action(&mut self, id: String, label: &str) {
         match label {
             "Rename" => self.ask_rename_playlist(id),
+            "Add description" | "Edit description" => self.ask_describe_playlist(id),
             "Change cover" => self.choose_playlist_cover(id),
             "Remove cover" => self.set_playlist_cover(&id, None),
             "Delete playlist" => {
@@ -100,7 +108,59 @@ impl App {
         let name = js::str_or_empty(self.store.list(PLAYLISTS)[i].get("name"));
         self.ask("Rename playlist", "", "Save", "Cancel", updates::Ask::RenamePlaylist(id));
         self.ui.set_ask_input(name.into());
+        self.ui.set_ask_placeholder("Name".into());
         self.ui.set_ask_input_shown(true);
+    }
+
+    /// The description on the page: tap it to edit.
+    pub(super) fn ask_describe_playlist_open(&mut self) {
+        if let Some(id) = self.open_id() {
+            self.ask_describe_playlist(id);
+        }
+    }
+
+    fn ask_describe_playlist(&mut self, id: String) {
+        let Some(i) = self.playlist_at(&id) else { return };
+        let text = js::str_or_empty(self.store.list(PLAYLISTS)[i].get("description"));
+        self.ask("Description", "", "Save", "Cancel", updates::Ask::DescribePlaylist(id));
+        self.ui.set_ask_input(text.into());
+        self.ui.set_ask_placeholder("Say what this playlist is about".into());
+        self.ui.set_ask_input_shown(true);
+    }
+
+    /// An empty description removes it.
+    pub(super) fn describe_playlist(&mut self, id: &str, text: &str) {
+        let text: String = text.trim().chars().take(300).collect();
+        let Some(i) = self.playlist_at(id) else { return };
+        let mut pls = self.store.list(PLAYLISTS);
+        if text.is_empty() {
+            if let Some(o) = pls[i].as_object_mut() {
+                o.remove("description");
+            }
+        } else {
+            pls[i]["description"] = json!(text);
+        }
+        self.save_playlists(pls);
+    }
+
+    /// A song dragged by its handle on the open playlist's page.
+    pub(super) fn move_playlist_song(&mut self, from: usize, to: usize) {
+        let Some(i) = self.playlist else { return };
+        let mut pls = self.store.list(PLAYLISTS);
+        let Some(tracks) = pls.get_mut(i).and_then(|p| p["tracks"].as_array_mut()) else { return };
+        if move_item(tracks, from, to) {
+            self.save_playlists(pls);
+        }
+    }
+
+    /// A playlist card dragged on Home: the order everywhere (Home, the sidebar, "+" menus).
+    pub(super) fn move_playlist(&mut self, from: usize, to: usize) {
+        let mut pls = self.store.list(PLAYLISTS);
+        let open = self.playlist.and_then(|i| pls.get(i)).map(|p| js::str_or_empty(p.get("id")));
+        if move_item(&mut pls, from, to) {
+            self.save_playlists(pls);
+            self.playlist = open.and_then(|id| self.playlist_at(&id));
+        }
     }
 
     pub(super) fn rename_playlist(&mut self, id: &str, name: &str) {
@@ -188,6 +248,16 @@ fn remove_cover_file(p: &Value) {
     }
 }
 
+/// Moves `from` to `to`; false if either is out of range or they're the same.
+fn move_item(v: &mut Vec<Value>, from: usize, to: usize) -> bool {
+    if from == to || from >= v.len() || to >= v.len() {
+        return false;
+    }
+    let x = v.remove(from);
+    v.insert(to, x);
+    true
+}
+
 fn file_safe(id: &str) -> String {
     id.chars().filter(char::is_ascii_alphanumeric).collect()
 }
@@ -209,7 +279,19 @@ pub(super) fn total_time(secs: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::total_time;
+    use super::{move_item, total_time};
+    use serde_json::json;
+
+    #[test]
+    fn moves() {
+        let mut v = vec![json!(0), json!(1), json!(2), json!(3)];
+        assert!(move_item(&mut v, 0, 2));
+        assert_eq!(v, vec![json!(1), json!(2), json!(0), json!(3)]);
+        assert!(move_item(&mut v, 3, 0));
+        assert_eq!(v, vec![json!(3), json!(1), json!(2), json!(0)]);
+        assert!(!move_item(&mut v, 1, 1));
+        assert!(!move_item(&mut v, 1, 4));
+    }
 
     #[test]
     fn playlist_length() {

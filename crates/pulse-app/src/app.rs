@@ -991,6 +991,15 @@ fn wire(ui: &AppWindow) {
     ui.on_playlist_rename(|| {
         with(App::ask_rename_playlist_open);
     });
+    ui.on_playlist_describe(|| {
+        with(App::ask_describe_playlist_open);
+    });
+    ui.on_playlist_song_moved(|from, to| {
+        with(|a| a.move_playlist_song(from.max(0) as usize, to.max(0) as usize));
+    });
+    ui.on_playlist_moved(|from, to| {
+        with(|a| a.move_playlist(from.max(0) as usize, to.max(0) as usize));
+    });
     ui.on_ask_answer(|yes| {
         with(|a| a.answered(yes));
     });
