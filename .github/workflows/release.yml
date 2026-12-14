@@ -3,7 +3,7 @@ name: Release
 # Builds the APK, signs it with the Pulse release key and publishes it as release v<version> (the
 # version in Cargo.toml); Pulse's in-app updates pick it up from there. Start it from the Actions tab:
 # Release -> Run workflow, with "Publish as a release" ticked (or push a tag v<version>). It also runs
-# by itself on every push to main that raises the version, as a beta (a push without a new version
+# by itself on every push to main that raises the version, as a beta unless its commit message says [stable] (a push without a new version
 # does nothing).
 # One-time setup, in Settings → Secrets and variables → Actions:
 #   PULSE_KEYSTORE_BASE64     the release keystore, base64-encoded
@@ -127,10 +127,12 @@ jobs:
         if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
+          # a push whose commit message says [stable] is a full release, not a beta
+          STABLE: ${{ contains(github.event.head_commit.message, '[stable]') }}
         run: |
           v="${{ needs.check.outputs.version }}"
           pre=""
           title="Pulse $v"
-          if [ "$GITHUB_EVENT_NAME" = push ] || [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse $v (beta)"; fi
+          if { [ "$GITHUB_EVENT_NAME" = push ] && [ "$STABLE" != true ]; } || [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse $v (beta)"; fi
           gh release create "v$v" "dist/pulse-$v.apk" --target "$GITHUB_SHA" $pre \
             --title "$title" --generate-notes

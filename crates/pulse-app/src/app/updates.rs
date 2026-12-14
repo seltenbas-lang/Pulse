@@ -12,6 +12,9 @@ const DAY_MS: f64 = 24.0 * 3600.0 * 1000.0;
 pub(super) enum Ask {
     /// install this beta: version, APK url, APK size
     InstallBeta(String, String, u64),
+    /// a playlist's new name (typed into the box), by playlist id
+    RenamePlaylist(String),
+    DeletePlaylist(String),
 }
 
 #[derive(Default)]
@@ -202,6 +205,7 @@ impl App {
         self.ui.set_ask_yes(yes.into());
         self.ui.set_ask_no(no.into());
         self.asking = Some(what);
+        self.ui.set_ask_input_shown(false);
         self.ui.set_ask_shown(true);
     }
 
@@ -220,7 +224,12 @@ impl App {
                 }
                 self.show_settings_groups();
             }
-            None => {}
+            Some(Ask::RenamePlaylist(id)) if yes => {
+                let name = self.ui.get_ask_input();
+                self.rename_playlist(&id, &name);
+            }
+            Some(Ask::DeletePlaylist(id)) if yes => self.delete_playlist(&id),
+            Some(Ask::RenamePlaylist(_) | Ask::DeletePlaylist(_)) | None => {}
         }
     }
 

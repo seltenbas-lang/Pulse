@@ -297,6 +297,7 @@ impl App {
                     .note("The Rust version of Pulse can't run JavaScript plugins."),
             ])],
             10 => vec![group("", "", vec![
+                Self::buttons("wrapped", "Pulse Wrapped", "Your year in music: how long you listened, your top songs and artists", &["Open"]),
                 {
                     let (desc, button) = self.updates_row();
                     Self::buttons("updates", "Updates", &desc, &[button.as_str()]).disabled(self.update.busy)
@@ -750,6 +751,10 @@ impl App {
                 } else {
                     self.check_updates(true);
                 }
+            }
+            "wrapped" => {
+                self.open_wrapped();
+                return;
             }
             "bg_image" if i == 0 => self.choose_background(),
             "bg_image" => self.remove_background(),

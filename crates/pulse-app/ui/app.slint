@@ -609,6 +609,7 @@ component NameField inherits Rectangle {
     in-out property <string> text;
     callback edited(string);
     callback accepted();
+    public function focus-all() { input.focus(); input.select-all(); }
     height: 44px; border-radius: 12px;
     background: Theme.field;
     border-width: input.has-focus ? 2px : 0px; border-color: Theme.primary;
@@ -926,6 +927,20 @@ export component AppWindow inherits Window {
     in property <[TrackRow]> local;
     in property <[TrackRow]> history;
     in property <string> playlist-name;
+    in property <string> playlist-sub;
+    in property <image> playlist-art;
+    in property <string> on-repeat-time;
+    in property <string> wrapped-year;
+    in property <string> wrapped-total;
+    in property <string> wrapped-sub;
+    in property <image> wrapped-art;
+    in property <[TrackRow]> wrapped-songs;
+    in property <[Tile]> wrapped-artists;
+    in-out property <string> ask-input;
+    in property <bool> ask-input-shown;
+    callback playlist-play(bool);
+    callback playlist-menu();
+    callback playlist-rename();
     in property <[TrackRow]> playlist;
     in-out property <int> settings-page: 0; // 0 the list, 1.. a section
     in-out property <string> settings-query;
@@ -1267,6 +1282,7 @@ export component AppWindow inherits Window {
                     }
                     Rectangle { height: 16px; }
                     SectionTitle { text: "On repeat"; }
+                    if root.on-repeat-time != "": Text { text: root.on-repeat-time; color: Theme.muted; font-size: (12.35px) * Theme.fk; }
                     Rectangle { height: 6px; }
                     HorizontalLayout {
                         spacing: 6px; alignment: start;
@@ -1482,10 +1498,33 @@ export component AppWindow inherits Window {
             if root.page == 5: VerticalLayout {
                 padding-left: 16px; padding-right: 16px; padding-top: 6px; spacing: 8px;
                 HorizontalLayout {
-                    spacing: 4px;
+                    spacing: 4px; alignment: start;
                     IconButton { stroke-path: Icons.chevron-left; tint: Theme.text; clicked => { root.nav(0); } }
-                    Text { text: root.playlist-name; color: Theme.text; font-size: (15.2px) * Theme.fk; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                    Text { text: root.playlist.length + (root.playlist.length == 1 ? " song" : " songs"); color: Theme.muted; font-size: (12.35px) * Theme.fk; vertical-alignment: center; }
+                }
+                // Spotify's playlist header: the cover (tap to change), "Playlist", the name (tap to
+                // rename), songs and length; Play, Shuffle and the playlist's menu
+                HorizontalLayout {
+                    spacing: 16px; height: 112px;
+                    Rectangle {
+                        width: self.height;
+                        Art { width: 100%; height: 100%; source: root.playlist-art; placeholder: Icons.music; border-radius: 10px; icon-size: 36px; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.playlist-menu(); } }
+                    }
+                    VerticalLayout {
+                        alignment: end; spacing: 4px; horizontal-stretch: 1;
+                        Text { text: "Playlist"; color: Theme.muted; font-size: (12.35px) * Theme.fk; }
+                        Text {
+                            text: root.playlist-name; color: Theme.text; font-size: (20px) * Theme.fk; font-weight: 700; overflow: elide;
+                            TouchArea { mouse-cursor: pointer; clicked => { root.playlist-rename(); } }
+                        }
+                        Text { text: root.playlist-sub; color: Theme.muted; font-size: (12.35px) * Theme.fk; overflow: elide; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start; height: 44px;
+                    if root.playlist.length > 0: Pill { label: "Play"; primary: true; y: 4px; height: 36px; clicked => { root.playlist-play(false); } }
+                    if root.playlist.length > 0: Pill { label: "Shuffle"; filled: false; y: 4px; height: 36px; clicked => { root.playlist-play(true); } }
+                    IconButton { fill-path: Icons.more-fill; tint: Theme.text; clicked => { root.playlist-menu(); } }
                 }
                 if root.playlist.length == 0: Empty { message: "This playlist is empty. Add songs with + on any song."; }
                 ListView {
@@ -1496,6 +1535,50 @@ export component AppWindow inherits Window {
                         fav => { root.fav(6, i); }
                         add => { root.add(6, i); }
                         more => { root.more(6, i); }
+                    }
+                }
+            }
+
+            // Pulse Wrapped (Settings → About): the year's listening time, top songs and artists
+            if root.page == 9: Flickable {
+                VerticalLayout {
+                    padding-left: 16px; padding-right: 16px; padding-top: 6px; padding-bottom: 24px; spacing: 14px;
+                    HorizontalLayout {
+                        alignment: start;
+                        IconButton { stroke-path: Icons.chevron-left; tint: Theme.text; clicked => { root.nav(4); } }
+                    }
+                    Rectangle {
+                        height: wcol.preferred-height; border-radius: 24px; clip: true;
+                        background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary.darker(0.6) 100%);
+                        wcol := HorizontalLayout {
+                            padding: 22px; spacing: 18px;
+                            VerticalLayout {
+                                spacing: 6px; horizontal-stretch: 1; alignment: center;
+                                Text { text: "Your " + root.wrapped-year + " in Pulse"; color: Theme.on-primary; font-size: (14px) * Theme.fk; font-weight: 600; }
+                                Text { text: root.wrapped-total; color: Theme.on-primary; font-size: (32px) * Theme.fk; font-weight: 800; wrap: word-wrap; }
+                                Text { text: root.wrapped-sub; color: Theme.on-primary; opacity: 0.85; font-size: (13.3px) * Theme.fk; wrap: word-wrap; }
+                            }
+                            if root.wrapped-art.width > 0: Art { width: 96px; height: self.width; y: (parent.height - self.height) / 2; source: root.wrapped-art; border-radius: 14px; }
+                        }
+                    }
+                    if root.wrapped-artists.length > 0: SectionTitle { text: "Top artists"; }
+                    for a[i] in root.wrapped-artists: HorizontalLayout {
+                        spacing: 12px; height: 52px;
+                        Text { text: (i + 1); width: 22px; color: Theme.muted; font-size: (16px) * Theme.fk; font-weight: 700; vertical-alignment: center; }
+                        Art { width: 44px; height: 44px; y: 4px; source: a.art; border-radius: 22px; }
+                        VerticalLayout {
+                            alignment: center; horizontal-stretch: 1;
+                            Text { text: a.title; color: Theme.text; font-size: (14.25px) * Theme.fk; font-weight: 600; overflow: elide; }
+                            Text { text: a.subtitle; color: Theme.muted; font-size: (12.35px) * Theme.fk; }
+                        }
+                    }
+                    if root.wrapped-songs.length > 0: SectionTitle { text: "Top songs"; }
+                    for row[i] in root.wrapped-songs: TrackRowItem {
+                        item: row;
+                        clicked => { root.play(10, i); }
+                        fav => { root.fav(10, i); }
+                        add => { root.add(10, i); }
+                        more => { root.more(10, i); }
                     }
                 }
             }
@@ -2017,10 +2100,11 @@ export component AppWindow inherits Window {
                 padding: 24px; spacing: 16px;
                 HorizontalLayout {
                     spacing: 10px;
-                    Icon { stroke-path: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"; tint: #F5B83D; width: 22px; height: 22px; }
+                    if !root.ask-input-shown: Icon { stroke-path: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"; tint: #F5B83D; width: 22px; height: 22px; }
                     Text { text: root.ask-title; color: Theme.text; font-size: (17px) * Theme.fk; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
                 }
-                Text { text: root.ask-text; color: Theme.muted; font-size: (13.3px) * Theme.fk; wrap: word-wrap; }
+                if root.ask-text != "": Text { text: root.ask-text; color: Theme.muted; font-size: (13.3px) * Theme.fk; wrap: word-wrap; }
+                if root.ask-input-shown: NameField { text <=> root.ask-input; placeholder: "Name"; accepted => { root.ask-answer(true); } init => { self.focus-all(); } }
                 HorizontalLayout {
                     spacing: 8px; alignment: end;
                     Pill { label: root.ask-no; filled: false; clicked => { root.ask-answer(false); } }
