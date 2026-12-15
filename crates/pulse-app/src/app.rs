@@ -30,6 +30,7 @@ mod discord;
 mod eq;
 mod spotify_import;
 mod playlist_edit;
+mod add_to_playlist;
 #[cfg(not(target_os = "android"))]
 mod discord_ipc;
 mod lyrics_tools;
@@ -266,8 +267,6 @@ enum Menu {
         index: usize,
         removable: bool,
     },
-    /// "+": add to one of the playlists, or a new one.
-    AddTo { track: Value },
     /// a playlist page's "…": rename, cover, delete.
     Playlist { id: String },
 }
@@ -300,6 +299,9 @@ struct App {
     listen: (Instant, f64, String),
     /// Pulse Wrapped's top songs
     wrapped: Vec<Value>,
+    /// the Add to playlist sheet: its song, and the playlists its rows show (indexes)
+    adding: Option<Value>,
+    add_view: Vec<usize>,
     queue: Vec<Value>,
     index: Option<usize>,
     current: Option<Value>,
@@ -673,6 +675,8 @@ pub fn run(platform: Platform) -> Result<(), String> {
         shuffle: false,
         listen: (Instant::now(), 0.0, String::new()),
         wrapped: Vec::new(),
+        adding: None,
+        add_view: Vec::new(),
         seed: now_ms() as u64 | 1,
         last_media: MediaInfo::default(),
         loaded: false,
@@ -992,6 +996,15 @@ fn wire(ui: &AppWindow) {
     });
     ui.on_add_profile(|| {
         with(|a| a.start_profile_form(None));
+    });
+    ui.on_add_toggle(|i| {
+        with(|a| a.add_toggle(i.max(0) as usize));
+    });
+    ui.on_add_new(|| {
+        with(App::add_to_new);
+    });
+    ui.on_add_filter_edited(|| {
+        with(App::refresh_add_rows);
     });
     ui.on_playlist_play(|shuffle| {
         with(|a| a.playlist_play(shuffle));
@@ -2117,23 +2130,6 @@ impl App {
         self.ui.set_menu_open(true);
     }
 
-    fn open_add_menu(&mut self, list: i32, i: usize) {
-        let Some(track) = self.list(list).get(i).cloned() else {
-            return;
-        };
-        let mut items: Vec<SharedString> = self
-            .store
-            .list(PLAYLISTS)
-            .iter()
-            .map(|p| js::str_or_empty(p.get("name")).into())
-            .collect();
-        items.push("New playlist".into());
-        self.ui.set_menu_title("Add to playlist".into());
-        self.ui.set_menu_items(ModelRc::new(VecModel::from(items)));
-        self.menu = Some(Menu::AddTo { track });
-        self.ui.set_menu_open(true);
-    }
-
     fn menu_action(&mut self, i: usize) {
         match self.menu.take() {
             Some(Menu::Song {
@@ -2162,29 +2158,6 @@ impl App {
                 }
                 _ => {}
             },
-            Some(Menu::AddTo { track }) => {
-                let mut pls = self.store.list(PLAYLISTS);
-                if i >= pls.len() {
-                    self.new_playlist(Some(track));
-                    self.toast("Added to a new playlist");
-                    return;
-                }
-                let name = js::str_or_empty(pls[i].get("name"));
-                let id = canonical_id(&track);
-                let tracks = pls[i]["tracks"].as_array_mut();
-                match tracks {
-                    Some(list) if list.iter().any(|t| canonical_id(t) == id) => {
-                        self.toast(&format!("Already in {name}"));
-                        return;
-                    }
-                    Some(list) => list.push(track),
-                    None => pls[i]["tracks"] = json!([track]),
-                }
-                self.store.set_json(PLAYLISTS, &Value::Array(pls));
-                self.persist();
-                self.refresh_all();
-                self.toast(&format!("Added to {name}"));
-            }
             Some(Menu::Playlist { id }) => {
                 let label = self.ui.get_menu_items().row_data(i).unwrap_or_default();
                 self.playlist_menu_action(id, &label);

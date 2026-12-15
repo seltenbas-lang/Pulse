@@ -227,7 +227,7 @@ impl App {
         self.save_playlists(pls);
     }
 
-    fn save_playlists(&mut self, pls: Vec<Value>) {
+    pub(super) fn save_playlists(&mut self, pls: Vec<Value>) {
         self.store.set_json(PLAYLISTS, &Value::Array(pls));
         self.persist();
         self.refresh_all();
