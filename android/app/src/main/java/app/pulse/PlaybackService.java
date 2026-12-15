@@ -130,11 +130,21 @@ public class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
+    static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    /** paused for a while: the notification may be swiped away, the service stops being foreground */
+    final Runnable detach = () -> {
+        State s = state;
+        if (s != null && !s.playing && Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH);
+    };
+
     void show() {
         getSystemService(NotificationManager.class).notify(ID, build());
         State s = state;
-        // paused: the notification may be swiped away, the service stops being foreground
-        if (s != null && !s.playing && Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH);
+        MAIN.removeCallbacks(detach);
+        // paused: wait before leaving the foreground. Between songs (and when a song repeats) Pulse
+        // is paused for a moment; leaving the foreground then let Android freeze it in the
+        // background, so the next song sat at 0:00 and never played.
+        if (s != null && !s.playing) MAIN.postDelayed(detach, 15_000);
         else if (s != null && s.playing) {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(ID, build());
@@ -184,6 +194,6 @@ public class PlaybackService extends Service {
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 
-    @Override public void onDestroy() { running = null; super.onDestroy(); }
+    @Override public void onDestroy() { MAIN.removeCallbacks(detach); running = null; super.onDestroy(); }
     @Override public IBinder onBind(Intent intent) { return null; }
 }
