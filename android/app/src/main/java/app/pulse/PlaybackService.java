@@ -165,6 +165,25 @@ public class PlaybackService extends Service {
         return b.build();
     }
 
+    /** Swiped away from Recents: Pulse closes completely, as with force stop. Otherwise the
+     *  notification, its media session and so the HyperIsland stayed on the song. */
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        try {
+            if (session != null) {
+                session.setActive(false);
+                session.release();
+                session = null;
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            getSystemService(NotificationManager.class).cancel(ID);
+            stopSelf();
+        } catch (Throwable t) {
+            android.util.Log.e("pulse", "closing from Recents", t);
+        }
+        // the music engine runs in this process (Rust and Android's player): end it with the rest
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
     @Override public void onDestroy() { running = null; super.onDestroy(); }
     @Override public IBinder onBind(Intent intent) { return null; }
 }
