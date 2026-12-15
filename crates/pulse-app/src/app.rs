@@ -624,7 +624,18 @@ pub fn run(platform: Platform) -> Result<(), String> {
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
     let store = Store::open(platform.data_dir.join("pulse-store.json"))
         .map_err(|e| format!("store: {e}"))?;
-    let (player, events) = Player::start()?;
+    let (player, engine_events) = Player::start()?;
+    // the engine's events also wake the app: in the background its heartbeat stops as soon as
+    // nothing plays, and a song's end could arrive just after (then no repeat, no next song)
+    let (events_tx, events) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for ev in engine_events {
+            if events_tx.send(ev).is_err() {
+                break;
+            }
+            later(App::tick);
+        }
+    });
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -2909,6 +2920,8 @@ impl App {
             }
         }
         self.poll_commands();
+        // a song ended and the next (or the same, on repeat) started: keep the heartbeat going
+        self.schedule_tick();
         // the sleep timer fades out over its last 10 seconds, then pauses
         if let Sleep::At(at) = self.sleep {
             let left = at.saturating_duration_since(Instant::now()).as_secs_f32();
