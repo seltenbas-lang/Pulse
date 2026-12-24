@@ -265,7 +265,6 @@ enum Menu {
         track: Value,
         list: i32,
         index: usize,
-        removable: bool,
     },
     /// a playlist page's "…": rename, cover, delete.
     Playlist { id: String },
@@ -2077,7 +2076,7 @@ impl App {
             return;
         };
         let removable = matches!(list, FAVS | HIST | QUEUE | PLAYLIST);
-        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into(), "Share".into()];
+        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into(), "Add to playlist".into(), "Share".into()];
         if removable {
             items.push(
                 match list {
@@ -2099,18 +2098,11 @@ impl App {
             .into(),
         );
         let artist = js::str_or_empty(track.get("artist"));
-        if !artist.is_empty() {
-            items.push(
-                if pulse_core::library_pages::is_artist_blocked(
-                    js::list(blocks.get("artists")),
-                    track.get("artist"),
-                ) {
-                    "Unblock artist"
-                } else {
-                    "Block artist"
-                }
-                .into(),
-            );
+        // no "Block artist" any more; an artist blocked before can still be let back in here
+        if !artist.is_empty()
+            && pulse_core::library_pages::is_artist_blocked(js::list(blocks.get("artists")), track.get("artist"))
+        {
+            items.push("Unblock artist".into());
         }
         self.ui.set_menu_title(
             format!(
@@ -2125,7 +2117,6 @@ impl App {
             track,
             list,
             index: i,
-            removable,
         });
         self.ui.set_menu_open(true);
     }
@@ -2136,9 +2127,8 @@ impl App {
                 track,
                 list,
                 index,
-                removable,
-            }) => match i {
-                0 => {
+            }) => match self.ui.get_menu_items().row_data(i).unwrap_or_default().as_str() {
+                "Play next" => {
                     let at = self
                         .index
                         .map_or(self.queue.len(), |c| c + 1)
@@ -2146,16 +2136,15 @@ impl App {
                     self.queue.insert(at, track);
                     self.after_queue_change("Playing next");
                 }
-                1 => {
+                "Add to queue" => {
                     self.queue.push(track);
                     self.after_queue_change("Added to queue");
                 }
-                2 => self.share_track(&track),
-                3 if removable => self.remove_from(list, index, &track),
-                i if i == 3 + usize::from(removable) => self.toggle_block_song(&track),
-                i if i == 4 + usize::from(removable) => {
-                    self.toggle_block_artist(&js::str_or_empty(track.get("artist")))
-                }
+                "Add to playlist" => self.open_add_menu(list, index),
+                "Share" => self.share_track(&track),
+                s if s.starts_with("Remove from") => self.remove_from(list, index, &track),
+                "Block song" | "Unblock song" => self.toggle_block_song(&track),
+                "Unblock artist" => self.toggle_block_artist(&js::str_or_empty(track.get("artist"))),
                 _ => {}
             },
             Some(Menu::Playlist { id }) => {

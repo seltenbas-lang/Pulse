@@ -2037,6 +2037,19 @@ export component AppWindow inherits Window {
     }
 
     // ---------- a song's menu (…) ----------
+    function menu-icon(l: string) -> string {
+        if (l == "Play next") { return "M4 6h11M4 12h11M4 18h7M16 15l5 3-5 3z"; }
+        if (l == "Add to queue") { return Icons.queue-music; }
+        if (l == "Add to playlist") { return Icons.plus; }
+        if (l == "Share") { return "M4 13v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M16 7l-4-4-4 4M12 3v12"; }
+        if (l == "Play") { return "M7 4.5v15l12-7.5z"; }
+        if (l == "Rename" || l == "Add description" || l == "Edit description") { return "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"; }
+        if (l == "Change cover" || l == "Remove cover") { return Icons.image; }
+        if (l == "Delete playlist") { return Icons.trash; }
+        if (l == "Block song" || l == "Unblock song" || l == "Unblock artist") { return "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8"; }
+        if (l == "Remove from favorites" || l == "Remove from history" || l == "Remove from queue" || l == "Remove from this playlist") { return "M8 12h8M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"; }
+        return "";
+    }
     if root.menu-open: Rectangle {
         background: #00000080;
         TouchArea { clicked => { root.menu-open = false; } }
@@ -2052,7 +2065,11 @@ export component AppWindow inherits Window {
                     height: 48px; border-radius: 16px;
                     background: ita.pressed ? Theme.ov.with-alpha(0.078) : transparent;
                     ita := TouchArea { clicked => { root.menu-open = false; root.menu-action(i); } }
-                    Text { x: 16px; text: label; color: Theme.text; font-size: (14.25px) * Theme.fk; }
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 12px; spacing: 14px;
+                        if root.menu-icon(label) != "": Icon { stroke-path: root.menu-icon(label); tint: Theme.muted; width: 20px; height: 20px; y: (parent.height - self.height) / 2; }
+                        Text { text: label; color: Theme.text; font-size: (14.25px) * Theme.fk; vertical-alignment: center; horizontal-stretch: 1; }
+                    }
                 }
             }
         }

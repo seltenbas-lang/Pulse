@@ -868,6 +868,10 @@ impl App {
         self.ui
             .window()
             .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: next });
+        // a new scale alone keeps the layout at the old logical size: at 85 % it filled only 85 %
+        // of the window (the rest stayed black). Lay it out again over the whole window.
+        let size = self.ui.window().size().to_logical(next);
+        self.ui.window().dispatch_event(slint::platform::WindowEvent::Resized { size });
     }
 
     // ---------- background picture ----------
